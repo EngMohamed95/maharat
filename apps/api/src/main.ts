@@ -7,7 +7,7 @@ import helmet from "helmet";
 import { AppModule } from "./app.module";
 import { AllExceptionsFilter } from "./common/all-exceptions.filter";
 
-async function bootstrap() {
+export async function createApi() {
   const app = await NestFactory.create(AppModule);
   const config = app.get(ConfigService);
 
@@ -36,8 +36,12 @@ async function bootstrap() {
     .build();
   SwaggerModule.setup("api/docs", app, SwaggerModule.createDocument(app, swaggerConfig));
 
-  await app.listen(config.get<number>("API_PORT", 4000), "127.0.0.1");
+  return app;
 }
 
-void bootstrap();
+if (require.main === module) {
+  void createApi().then((app) =>
+    app.listen(app.get(ConfigService).get<number>("API_PORT", 4000), "127.0.0.1"),
+  );
+}
 

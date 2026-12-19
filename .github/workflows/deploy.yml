@@ -15,8 +15,17 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      DATABASE_URL: postgresql://localhost:5432/ci
+      DATABASE_URL: postgresql://postgres:ci@localhost:5432/ci
+      WEB_ORIGIN: http://localhost:3000
       NEXT_PUBLIC_API_URL: /api
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
@@ -32,6 +41,19 @@ jobs:
       - run: npm run build
       - run: npm run typecheck
       - run: npm test
+      - name: Verify production server with disposable database
+        env:
+          NODE_ENV: production
+        run: |
+          npx prisma migrate deploy --config apps/api/prisma.config.ts
+          npm run db:seed
+          node server.js &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl -fsS --retry 12 --retry-connrefused --retry-delay 2 http://localhost:3000/api/health | grep -q maharat-api
+          curl -fsS http://localhost:3000/api/tutors
+          curl -fsS http://localhost:3000/ -o /tmp/home.html
+          grep -q '/_next/' /tmp/home.html
 
   deploy:
     needs: check
