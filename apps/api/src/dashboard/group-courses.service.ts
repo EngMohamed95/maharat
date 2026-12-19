@@ -1,0 +1,230 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
+import type { Prisma } from "../generated/prisma/client";
+import type { AuthenticatedUser } from "../auth/auth.types";
+import { PrismaService } from "../prisma/prisma.service";
+
+type Tx = Prisma.TransactionClient;
+type Range = { startsAt: Date; endsAt: Date };
+
+export const COMMISSION_BASIS_POINTS = 1500;
+const ACTIVE_BOOKING = ["CONFIRMED", "PENDING_PAYMENT"] as const;
+const LIVE_COURSE = ["OPEN", "STARTED"] as const;
+const EXPIRED_REASON = "لم يكتمل العدد ولم يبدأ المعلّم الكورس قبل أول حصة";
+
+const overlapping = (ranges: Range[]) => ranges.map((r) => ({ startsAt: { lt: r.endsAt }, endsAt: { gt: r.startsAt } }));
+
+/**
+ * Whether any of the ranges overlaps the tutor's or the student's other commitments: active one-to-one bookings
+ * and sessions of live group courses (taught by the tutor, or with an active seat for the student).
+ */
+export async function scheduleConflict(tx: Tx, who: { tutorId?: string; studentId?: string }, ranges: Range[], ignoreCourseId?: string) {
+  if (!ranges.length) return false;
+  const people = [
+    ...(who.tutorId ? [{ tutorId: who.tutorId }, { studentId: who.tutorId }] : []),
+    ...(who.studentId ? [{ studentId: who.studentId }, { tutorId: who.studentId }] : []),
+  ];
+  const booking = await tx.booking.findFirst({
+    where: { status: { in: [...ACTIVE_BOOKING] }, AND: [{ OR: people }, { OR: overlapping(ranges) }] },
+    select: { id: true },
+  });
+  if (booking) return true;
+  const courseOwners = [
+    ...(who.tutorId ? [{ tutorId: who.tutorId }, { enrollments: { some: { studentId: who.tutorId, status: "ACTIVE" as const } } }] : []),
+    ...(who.studentId ? [{ tutorId: who.studentId }, { enrollments: { some: { studentId: who.studentId, status: "ACTIVE" as const } } }] : []),
+  ];
+  const session = await tx.courseSession.findFirst({
+    where: {
+      AND: [{ OR: overlapping(ranges) }],
+      course: { kind: "GROUP", status: { in: [...LIVE_COURSE] }, OR: courseOwners, ...(ignoreCourseId ? { id: { not: ignoreCourseId } } : {}) },
+    },
+    select: { id: true },
+  });
+  return Boolean(session);
+}
+
+export type GroupCourseInput = {
+  title: string;
+  description: string;
+  capacity: number;
+  priceMinor: number;
+  sessions: { startsAt: string; endsAt: string }[];
+};
+
+@Injectable()
+export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(GroupCoursesService.name);
+  private timer?: NodeJS.Timeout;
+
+  constructor(private readonly db: PrismaService) {}
+
+  onModuleInit() {
+    this.timer = setInterval(() => void this.expireUnstarted(), 60_000);
+    this.timer.unref();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.timer);
+  }
+
+  /** Group courses still OPEN when their first session begins were never started: cancel them and refund every seat. */
+  async expireUnstarted() {
+    try {
+      const due = await this.db.course.findMany({
+        where: { kind: "GROUP", status: "OPEN", sessions: { some: { startsAt: { lte: new Date() } } } },
+        select: { id: true },
+      });
+      for (const course of due) {
+        await this.db.$transaction((tx) => this.cancelInTx(tx, course.id, null, EXPIRED_REASON))
+          .catch((error) => this.logger.warn(`Could not expire group course ${course.id}: ${String(error)}`));
+      }
+    } catch (error) {
+      this.logger.warn(`Expiring unstarted group courses failed: ${String(error)}`);
+    }
+  }
+
+  async create(tutor: AuthenticatedUser, input: GroupCourseInput) {
+    const now = Date.now();
+    const sessions = input.sessions
+      .map((s) => ({ startsAt: new Date(s.startsAt), endsAt: new Date(s.endsAt) }))
+      .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+    for (const [index, s] of sessions.entries()) {
+      const minutes = (s.endsAt.getTime() - s.startsAt.getTime()) / 60_000;
+      if (!Number.isInteger(minutes) || minutes < 30 || minutes > 240) throw new BadRequestException("Each session must last 30 to 240 whole minutes");
+      if (s.startsAt.getTime() <= now + 60 * 60_000) throw new BadRequestException("Sessions must start at least one hour from now");
+      if (index && sessions[index - 1].endsAt > s.startsAt) throw new BadRequestException("Sessions must not overlap");
+    }
+    const profile = await this.db.tutorProfile.findUnique({ where: { userId: tutor.id }, select: { status: true, currency: true } });
+    if (!profile || profile.status !== "APPROVED") throw new ForbiddenException("Only approved tutors can publish group courses");
+
+    return this.db.$transaction(async (tx) => {
+      // Serialise schedule changes per tutor so two concurrent publishes cannot both pass the conflict check.
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${tutor.id}::uuid FOR UPDATE`;
+      if (await scheduleConflict(tx, { tutorId: tutor.id }, sessions)) {
+        throw new ConflictException("A session overlaps one of your lessons or another group course");
+      }
+      const course = await tx.course.create({
+        data: {
+          tutorId: tutor.id,
+          title: input.title,
+          description: input.description,
+          kind: "GROUP",
+          capacity: input.capacity,
+          priceMinor: input.priceMinor,
+          currency: profile.currency,
+          sessions: { create: sessions },
+        },
+        select: { id: true, title: true },
+      });
+      await tx.auditLog.create({ data: { actorId: tutor.id, action: "course.group_created", resourceType: "Course", resourceId: course.id, metadata: { capacity: input.capacity, sessions: sessions.length } } });
+      return course;
+    });
+  }
+
+  async enroll(student: AuthenticatedUser, courseId: string) {
+    await this.expireUnstarted();
+    return this.db.$transaction(async (tx) => {
+      const course = await this.lockGroupCourse(tx, courseId);
+      if (course.tutorId === student.id) throw new BadRequestException("Tutors cannot enrol in their own course");
+      if (course.status !== "OPEN") throw new ConflictException(course.status === "STARTED" ? "This course is full or has already started" : "This course was cancelled");
+      if (!course.sessions.length || course.sessions[0].startsAt <= new Date()) throw new ConflictException("Enrolment has closed");
+      const tutorProfile = await tx.tutorProfile.findUnique({ where: { userId: course.tutorId }, select: { status: true, user: { select: { status: true } } } });
+      if (tutorProfile?.status !== "APPROVED" || tutorProfile.user.status !== "ACTIVE") throw new NotFoundException("Course not available");
+
+      const existing = await tx.courseEnrollment.findUnique({ where: { courseId_studentId: { courseId, studentId: student.id } } });
+      if (existing?.status === "ACTIVE") throw new ConflictException("You are already enrolled in this course");
+      const taken = await tx.courseEnrollment.count({ where: { courseId, status: "ACTIVE" } });
+      if (taken >= course.capacity!) throw new ConflictException("This course is full");
+      if (await scheduleConflict(tx, { studentId: student.id }, course.sessions, courseId)) {
+        throw new ConflictException("A session overlaps one of your lessons or courses");
+      }
+
+      const priceMinor = course.priceMinor!;
+      const platformFeeMinor = Math.round((priceMinor * COMMISSION_BASIS_POINTS) / 10_000);
+      const now = new Date();
+      const seat = {
+        status: "ACTIVE" as const,
+        priceMinor,
+        currency: course.currency!,
+        commissionBasisPoints: COMMISSION_BASIS_POINTS,
+        platformFeeMinor,
+        tutorEarningsMinor: priceMinor - platformFeeMinor,
+        paymentReference: `mock_course_${randomUUID()}`,
+        paidAt: now,
+        refundedAt: null,
+        cancelledAt: null,
+        cancellationReason: null,
+      };
+      const enrollment = existing
+        ? await tx.courseEnrollment.update({ where: { id: existing.id }, data: seat })
+        : await tx.courseEnrollment.create({ data: { ...seat, courseId, studentId: student.id } });
+
+      // The group starts as soon as its last seat is taken.
+      const full = taken + 1 >= course.capacity!;
+      if (full) await tx.course.update({ where: { id: courseId }, data: { status: "STARTED", startedAt: now } });
+      await tx.auditLog.create({ data: { actorId: student.id, action: "course.enrolled", resourceType: "Course", resourceId: courseId, metadata: { enrollmentId: enrollment.id, started: full } } });
+      return { enrollmentId: enrollment.id, status: full ? "STARTED" : "OPEN", seatsTaken: taken + 1, capacity: course.capacity };
+    });
+  }
+
+  async withdraw(student: AuthenticatedUser, courseId: string) {
+    return this.db.$transaction(async (tx) => {
+      const course = await this.lockGroupCourse(tx, courseId);
+      if (course.status !== "OPEN") throw new ConflictException("You can only withdraw before the course starts");
+      const now = new Date();
+      const updated = await tx.courseEnrollment.updateMany({
+        where: { courseId, studentId: student.id, status: "ACTIVE" },
+        data: { status: "CANCELLED", cancelledAt: now, refundedAt: now, cancellationReason: "انسحب الطالب قبل بدء الكورس" },
+      });
+      if (updated.count !== 1) throw new NotFoundException("You are not enrolled in this course");
+      await tx.auditLog.create({ data: { actorId: student.id, action: "course.withdrawn", resourceType: "Course", resourceId: courseId } });
+      return { ok: true };
+    });
+  }
+
+  async start(tutor: AuthenticatedUser, courseId: string) {
+    return this.db.$transaction(async (tx) => {
+      const course = await this.lockGroupCourse(tx, courseId);
+      if (course.tutorId !== tutor.id) throw new ForbiddenException("Only the course tutor can start it");
+      if (course.status !== "OPEN") throw new ConflictException("Only an open course can be started");
+      if (course.sessions[0].startsAt <= new Date()) throw new ConflictException("The first session has already begun");
+      if (!(await tx.courseEnrollment.count({ where: { courseId, status: "ACTIVE" } }))) throw new ConflictException("No students are enrolled yet");
+      await tx.course.update({ where: { id: courseId }, data: { status: "STARTED", startedAt: new Date() } });
+      await tx.auditLog.create({ data: { actorId: tutor.id, action: "course.started", resourceType: "Course", resourceId: courseId } });
+      return { ok: true };
+    });
+  }
+
+  async cancel(tutor: AuthenticatedUser, courseId: string) {
+    return this.db.$transaction(async (tx) => {
+      const course = await this.lockGroupCourse(tx, courseId);
+      if (course.tutorId !== tutor.id) throw new ForbiddenException("Only the course tutor can cancel it");
+      if (course.sessions[0].startsAt <= new Date()) throw new ConflictException("A course cannot be cancelled after its first session begins");
+      return this.cancelInTx(tx, courseId, tutor.id, "ألغى المعلّم الكورس");
+    });
+  }
+
+  private async cancelInTx(tx: Tx, courseId: string, actorId: string | null, reason: string) {
+    const now = new Date();
+    const updated = await tx.course.updateMany({
+      where: { id: courseId, kind: "GROUP", status: { in: [...LIVE_COURSE] } },
+      data: { status: "CANCELLED", cancelledAt: now, cancellationReason: reason },
+    });
+    if (updated.count !== 1) throw new ConflictException("This course is already cancelled");
+    // Development mock: every paid seat is refunded in full.
+    const refunded = await tx.courseEnrollment.updateMany({
+      where: { courseId, status: "ACTIVE" },
+      data: { status: "CANCELLED", cancelledAt: now, refundedAt: now, cancellationReason: reason },
+    });
+    await tx.auditLog.create({ data: { actorId, action: "course.cancelled", resourceType: "Course", resourceId: courseId, metadata: { reason, refundedSeats: refunded.count } } });
+    return { ok: true, refundedSeats: refunded.count };
+  }
+
+  /** Locks the course row for the rest of the transaction, so seat counts and status changes are serialised. */
+  private async lockGroupCourse(tx: Tx, courseId: string) {
+    await tx.$queryRaw`SELECT id FROM "Course" WHERE id = ${courseId}::uuid FOR UPDATE`;
+    const course = await tx.course.findUnique({ where: { id: courseId }, include: { sessions: { orderBy: { startsAt: "asc" } } } });
+    if (!course || course.kind !== "GROUP") throw new NotFoundException("Group course not found");
+    return course;
+  }
+}

@@ -1,0 +1,125 @@
+import { Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, ParseUUIDPipe, Post } from "@nestjs/common";
+import { IsInt, IsString, IsUUID, Max, MaxLength, Min, MinLength } from "class-validator";
+import { CurrentUser, Roles } from "../auth/auth.decorators";
+import type { AuthenticatedUser } from "../auth/auth.types";
+import { PrismaService } from "../prisma/prisma.service";
+
+type Side = "student" | "tutor";
+type Peer = { key: string; seen: number; signal?: { to: string; sdp: string } };
+type Room = Partial<Record<Side, Peer>>;
+class Signal {
+  @IsUUID() to!: string;
+  @IsString() @MinLength(1) @MaxLength(48000) sdp!: string;
+}
+class Review {
+  @IsInt() @Min(1) @Max(5) rating!: number;
+  @IsString() @MaxLength(1500) comment!: string;
+}
+class Notes {
+  @IsString() @MinLength(1) @MaxLength(4000) notes!: string;
+}
+
+export function canEnter(booking: {status:string; startsAt:Date; endsAt:Date}, now: number) {
+  return booking.status === "CONFIRMED" && now >= +booking.startsAt - 600000 && now < +booking.endsAt;
+}
+
+@Roles("STUDENT", "TUTOR")
+@Controller("lessons")
+export class LessonsController {
+  constructor(private readonly db: PrismaService) {}
+
+  // One local API process. SDP is short-lived and never written to the database.
+  private readonly rooms = new Map<string,Room>();
+
+  @Get(":id")
+  async details(@CurrentUser() user: AuthenticatedUser, @Param("id",ParseUUIDPipe) id:string) {
+    const booking = await this.db.booking.findFirst({
+      where: { id, OR:[{studentId:user.id},{tutorId:user.id}] },
+      select: {
+        id:true, status:true, startsAt:true, endsAt:true, priceMinor:true, currency:true,
+        course:{select:{id:true,title:true}},
+        student:{select:{id:true,displayName:true}}, tutor:{select:{id:true,displayName:true}},
+        payments:{select:{status:true}}, lessonSession:{select:{tutorNotes:true}},
+        review:{select:{rating:true,comment:true}},
+      },
+    });
+    if(!booking) throw new NotFoundException();
+    const now = Date.now();
+    return {...booking, side:booking.student.id===user.id?"student":"tutor", now, canEnter:canEnter(booking,now)};
+  }
+
+  private async access(id:string, user:AuthenticatedUser) {
+    const booking = await this.db.booking.findFirst({
+      where:{id,OR:[{studentId:user.id},{tutorId:user.id}]},
+      select:{studentId:true,status:true,startsAt:true,endsAt:true},
+    });
+    if(!booking) throw new NotFoundException();
+    if(!canEnter(booking,Date.now())) throw new ConflictException("Classroom closed");
+    const side:Side = booking.studentId===user.id?"student":"tutor";
+    const room = this.rooms.get(id) ?? {};
+    return {room,side,other:room[side==="tutor"?"student":"tutor"],endsAt:booking.endsAt};
+  }
+
+  @Post(":id/room/:key")
+  async join(@CurrentUser() user:AuthenticatedUser,@Param("id",ParseUUIDPipe) id:string,@Param("key",ParseUUIDPipe) key:string) {
+    const {side, endsAt} = await this.access(id,user);
+    await this.db.auditLog.create({data:{actorId:user.id,action:"lesson.joined",resourceType:"Booking",resourceId:id,metadata:{side}}});
+    const room = this.rooms.get(id) ?? {};
+    if(!this.rooms.has(id)) {
+      this.rooms.set(id,room);
+      setTimeout(()=>this.rooms.delete(id),Math.max(1,+endsAt-Date.now())).unref();
+    }
+    room[side]={key,seen:Date.now()};
+    return {side};
+  }
+
+  @Get(":id/room/:key")
+  async poll(@CurrentUser() user:AuthenticatedUser,@Param("id",ParseUUIDPipe) id:string,@Param("key",ParseUUIDPipe) key:string) {
+    const {side,room,other} = await this.access(id,user);
+    const peer=room[side];
+    if(!peer || peer.key!==key) throw new ConflictException();
+    peer.seen=Date.now();
+    if(!other || other.seen < Date.now()-20000) return {peer:null};
+    return {peer:other.key,sdp:other.signal?.to===key ? other.signal.sdp : undefined};
+  }
+
+  @Post(":id/room/:key/signal")
+  async signal(@CurrentUser() user:AuthenticatedUser,@Param("id",ParseUUIDPipe) id:string,@Param("key",ParseUUIDPipe) key:string,@Body() dto:Signal) {
+    const {side,room,other} = await this.access(id,user);
+    const peer=room[side];
+    if(!peer || peer.key!==key || other?.key!==dto.to) throw new ConflictException();
+    peer.signal=dto;
+    return {ok:true};
+  }
+
+  @Delete(":id/room/:key")
+  async leave(@CurrentUser() user:AuthenticatedUser,@Param("id",ParseUUIDPipe) id:string,@Param("key",ParseUUIDPipe) key:string) {
+    const {side,room}=await this.access(id,user);
+    if(room[side]?.key===key) delete room[side];
+    return {ok:true};
+  }
+
+  @Post(":id/review")
+  async review(@CurrentUser() user:AuthenticatedUser,@Param("id",ParseUUIDPipe) id:string,@Body() dto:Review) {
+    return this.db.$transaction(async tx=>{
+      const b=await tx.booking.findFirst({where:{id,studentId:user.id,status:"COMPLETED"},select:{tutorId:true}});
+      if(!b) throw new NotFoundException();
+      const added=await tx.review.createMany({data:[{bookingId:id,tutorId:b.tutorId,authorId:user.id,rating:dto.rating,comment:dto.comment.trim()}],skipDuplicates:true});
+      if(!added.count) throw new ConflictException();
+      await tx.$queryRaw`SELECT id FROM "TutorProfile" WHERE "userId" = ${b.tutorId}::uuid FOR UPDATE`;
+      const ratings=await tx.review.aggregate({where:{tutorId:b.tutorId,isVisible:true},_avg:{rating:true},_count:true});
+      await tx.tutorProfile.update({where:{userId:b.tutorId},data:{averageRating:ratings._avg.rating,reviewCount:ratings._count}});
+      return {ok:true};
+    });
+  }
+
+  @Post(":id/notes")
+  async notes(@CurrentUser() user:AuthenticatedUser,@Param("id",ParseUUIDPipe) id:string,@Body() dto:Notes) {
+    const result=await this.db.lessonSession.updateMany({
+      where:{bookingId:id,booking:{tutorId:user.id,status:"COMPLETED"}},
+      data:{tutorNotes:dto.notes.trim()},
+    });
+    if(!result.count) throw new NotFoundException();
+    return {ok:true};
+  }
+}

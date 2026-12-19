@@ -1,0 +1,37 @@
+{
+  "name": "maharat-marketplace",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22 <23",
+    "npm": ">=10"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace @maharat/shared && npm run build --workspace @maharat/api && npm run build --workspace @maharat/web",
+    "dev": "concurrently -n api,web -c blue,magenta \"npm:dev -w @maharat/api\" \"npm:dev -w @maharat/web\"",
+    "dev:all": "concurrently -k -n db,api,web -c yellow,blue,magenta \"npm:db:local\" \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm run dev --workspace @maharat/api",
+    "dev:web": "npm run dev --workspace @maharat/web",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "test:workflow": "node --env-file-if-exists=.env tools/verify-core-workflow.mjs",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "db:generate": "npm run prisma:generate --workspace @maharat/api",
+    "db:migrate": "npm run prisma:migrate --workspace @maharat/api",
+    "db:seed": "npm run prisma:seed --workspace @maharat/api",
+    "db:seed:fake": "npm run prisma:seed:fake --workspace @maharat/api",
+    "db:studio": "npm run prisma:studio --workspace @maharat/api",
+    "db:up": "docker compose up -d postgres",
+    "db:down": "docker compose down",
+    "db:local": "node tools/start-local-postgres.mjs",
+    "dev:local": "node tools/run-local.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "9.1.2",
+    "embedded-postgres": "17.12.0-beta.19"
+  }
+}

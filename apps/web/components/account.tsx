@@ -1,0 +1,116 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { apiGet, apiMutate, ApiError } from "../lib/api";
+
+export type Account = {
+  id:string; email:string; displayName:string; avatar:string|null; bio:string; roles:string[];
+};
+type Session = { account: Account | null | undefined; refresh:()=>Promise<void>; failed:boolean };
+const Context=createContext<Session | null>(null);
+export function useAccount(){return useContext(Context)!;}
+export function dashboard(a:Account) {
+  return "/"+dashboardRole(a);
+}
+/** The dashboard area a page belongs to for this account, so shared pages open inside the same layout. */
+export function dashboardRole(a:Account):"admin"|"tutor"|"student" {
+  return a.roles.includes("ADMIN")?"admin":a.roles.includes("TUTOR")?"tutor":"student";
+}
+export function sessionChanged(){
+  try { localStorage.setItem("maharat-session",String(Date.now())); } catch {}
+}
+export function AccountProvider({children}:{children:ReactNode}) {
+  const [account,setAccount]=useState<Account|null>();
+  const [failed,setFailed]=useState(false);
+  const request=useRef(0);
+  const pathname=usePathname();
+  const refresh=useCallback(async()=>{
+    const n=++request.current;
+    try {
+      const data=await apiGet<Account>("/account");
+      if(n===request.current){setAccount(data);setFailed(false);}
+    } catch(e) {
+      if(n===request.current){
+        setAccount(null);
+        setFailed(!(e instanceof ApiError && e.status===401));
+      }
+    }
+  },[]);
+  useEffect(()=>{void refresh();},[pathname,refresh]);
+  useEffect(()=>{
+    const storage=(e:StorageEvent)=>{if(e.key==="maharat-session") location.reload();};
+    const show=(e:PageTransitionEvent)=>{if(e.persisted) location.reload();};
+    window.addEventListener("storage",storage);
+    window.addEventListener("pageshow",show);
+    window.addEventListener("focus",refresh);
+    const timer=setInterval(()=>{if(!document.hidden) void refresh();},60000);
+    return ()=>{
+      window.removeEventListener("storage",storage);
+      window.removeEventListener("pageshow",show);
+      window.removeEventListener("focus",refresh);
+      clearInterval(timer);
+    };
+  },[refresh]);
+  const privatePage=/^\/(student|tutor|admin|account|lessons)(\/|$)/.test(pathname);
+  return <Context.Provider value={{account,refresh,failed}}>
+    {privatePage && !account ? <main className="mx-auto mt-20 max-w-md space-y-5 rounded-3xl bg-white p-8 text-center shadow-card">
+      {failed ? <button onClick={refresh}>تعذّر الاتصال. حاول مجددًا</button> : account===undefined ? "جارٍ تحميل الحساب…" :
+        <><p className="font-bold">سجّل الدخول لعرض هذه الصفحة.</p>
+        <Link className="block rounded-xl bg-ink p-3 text-white" href={pathname.startsWith("/lessons/")?"/login?lesson="+encodeURIComponent(pathname.split("/")[2]):"/login"}>تسجيل الدخول</Link>
+        <Link href="/" className="block text-teal">الرئيسية</Link></>}
+    </main> : <Identity key={privatePage ? account?.id : "public"}>{children}</Identity>}
+  </Context.Provider>;
+}
+
+function Identity({children}:{children:ReactNode}) {return <>{children}</>;}
+
+export function Avatar({user,size="h-10 w-10"}:{user:{displayName:string;avatar?:string|null};size?:string}) {
+  return user.avatar ? <img alt="" src={user.avatar} className={size+" shrink-0 rounded-full object-cover"}/> :
+    <span className={size+" grid shrink-0 place-items-center rounded-full bg-teal font-black text-white"}>{user.displayName.at(0)}</span>;
+}
+
+export function GuestOnly({children}:{children:ReactNode}) {
+  const {account,failed}=useAccount();
+  return account===null && !failed ? <>{children}</> : null;
+}
+
+export function AccountMenu(){
+  const {account,failed,refresh}=useAccount();
+  const [open,setOpen]=useState(false);
+  const [error,setError]=useState(false);
+  const ref=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const outside=(e:PointerEvent)=>{if(!ref.current?.contains(e.target as Node)) setOpen(false);};
+    const key=(e:KeyboardEvent)=>{if(e.key==="Escape") setOpen(false);};
+    document.addEventListener("pointerdown",outside);
+    document.addEventListener("keydown",key);
+    return ()=>{document.removeEventListener("pointerdown",outside);document.removeEventListener("keydown",key);};
+  },[]);
+  if(failed) return <button className="text-sm" onClick={refresh}>إعادة تحميل الحساب</button>;
+  if(account===undefined) return <span className="h-10 w-28 animate-pulse rounded-full bg-ink/5"/>;
+  if(!account) return <div className="flex items-center gap-2">
+    <Link href="/login" className="rounded-full px-1 py-2 text-xs font-black sm:px-4 sm:text-sm">تسجيل الدخول</Link>
+    <Link href="/register" className="rounded-full bg-ink px-3 py-2 text-xs font-black text-white sm:px-5 sm:text-sm">سجّل الآن</Link>
+  </div>;
+  async function logout(){
+    try {await apiMutate("/auth/logout","POST");}
+    catch(e){if(!(e instanceof ApiError && e.status===401)){setError(true);return;}}
+    sessionChanged();location.replace("/");
+  }
+  const link="block rounded-xl px-4 py-3 hover:bg-sand";
+  return <div className="relative" ref={ref}>
+    <button aria-expanded={open} onClick={()=>setOpen(!open)} className="flex items-center gap-2 rounded-full border border-ink/10 bg-white p-1 pe-3 text-sm font-black">
+      <Avatar user={account}/><span className="max-w-24 truncate sm:max-w-40">{account.displayName}</span><span aria-hidden>⌄</span>
+    </button>
+    {open && <nav aria-label="حسابي" onClick={()=>setOpen(false)} className="absolute left-0 top-full z-50 mt-2 w-60 rounded-2xl border border-ink/10 bg-white p-2 text-right text-sm font-bold shadow-card">
+      {account.roles.includes("STUDENT") && <Link className={link} href="/student">دروسي ومواعيدي</Link>}
+      {account.roles.includes("TUTOR") && <Link className={link} href="/tutor">كورساتي وطلابي</Link>}
+      {account.roles.includes("ADMIN") && <Link className={link} href="/admin">لوحة الإدارة</Link>}
+      <Link className={link} href="/account">الملف الشخصي والأمان</Link>
+      <button onClick={e=>{e.stopPropagation();void logout();}} className={link+" w-full text-right text-rose-700"}>تسجيل الخروج</button>
+      {error && <p role="alert">تعذّر الخروج. حاول مجددًا.</p>}
+    </nav>}
+  </div>;
+}

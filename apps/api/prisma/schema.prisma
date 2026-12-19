@@ -1,0 +1,560 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum RoleName {
+  STUDENT
+  TUTOR
+  ADMIN
+}
+
+enum TutorProfileStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum ApplicationStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum DocumentStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum BookingType {
+  TRIAL
+  REGULAR
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  EXPIRED
+}
+
+enum LessonStatus {
+  SCHEDULED
+  STARTED
+  COMPLETED
+  NO_SHOW_STUDENT
+  NO_SHOW_TUTOR
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  CANCELLED
+  EXPIRED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum PaymentEventType {
+  CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  CANCELLED
+  EXPIRED
+  REFUND_CREATED
+  REFUND_COMPLETED
+}
+
+enum RefundStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum LedgerDirection {
+  DEBIT
+  CREDIT
+}
+
+enum LedgerAccount {
+  CASH
+  TUTOR_PAYABLE
+  PLATFORM_REVENUE
+  REFUNDS_PAYABLE
+}
+
+enum PayoutStatus {
+  PENDING
+  PROCESSING
+  PAID
+  FAILED
+  CANCELLED
+}
+
+enum CourseKind {
+  PRIVATE
+  GROUP
+}
+
+enum CourseStatus {
+  OPEN
+  STARTED
+  CANCELLED
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  CANCELLED
+}
+
+/// PRIVATE: a label for one-to-one bookings. GROUP: fixed sessions, a seat limit and one price per student;
+/// it starts when the seats fill or the tutor starts it, and is cancelled (with refunds) if still OPEN at its first session.
+model Course {
+  id                 String             @id @default(uuid()) @db.Uuid
+  tutorId            String             @db.Uuid
+  title              String             @db.VarChar(120)
+  description        String             @db.VarChar(1000)
+  createdAt          DateTime           @default(now()) @db.Timestamptz(6)
+  kind               CourseKind         @default(PRIVATE)
+  status             CourseStatus       @default(OPEN)
+  capacity           Int?
+  priceMinor         Int?
+  currency           String?            @db.Char(3)
+  startedAt          DateTime?          @db.Timestamptz(6)
+  cancelledAt        DateTime?          @db.Timestamptz(6)
+  cancellationReason String?            @db.VarChar(500)
+  tutor              User               @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  bookings           Booking[]
+  sessions           CourseSession[]
+  enrollments        CourseEnrollment[]
+
+  @@unique([tutorId, title])
+  @@index([kind, status])
+}
+
+model CourseSession {
+  id       String   @id @default(uuid()) @db.Uuid
+  courseId String   @db.Uuid
+  startsAt DateTime @db.Timestamptz(6)
+  endsAt   DateTime @db.Timestamptz(6)
+  course   Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([courseId, startsAt])
+}
+
+/// A student's seat in a GROUP course. The development mock payment is captured on enrolment and refunded on cancellation.
+model CourseEnrollment {
+  id                    String           @id @default(uuid()) @db.Uuid
+  courseId              String           @db.Uuid
+  studentId             String           @db.Uuid
+  status                EnrollmentStatus @default(ACTIVE)
+  priceMinor            Int
+  currency              String           @db.Char(3)
+  commissionBasisPoints Int
+  platformFeeMinor      Int
+  tutorEarningsMinor    Int
+  paymentReference      String           @unique @db.VarChar(100)
+  paidAt                DateTime         @db.Timestamptz(6)
+  refundedAt            DateTime?        @db.Timestamptz(6)
+  cancelledAt           DateTime?        @db.Timestamptz(6)
+  cancellationReason    String?          @db.VarChar(500)
+  createdAt             DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime         @updatedAt @db.Timestamptz(6)
+  course                Course           @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  student               User             @relation("StudentEnrollments", fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@unique([courseId, studentId])
+  @@index([studentId, status])
+  @@index([courseId, status])
+}
+
+model User {
+  avatar               String?            @db.Text
+  courses              Course[]
+  enrollments          CourseEnrollment[] @relation("StudentEnrollments")
+  id                   String             @id @default(uuid()) @db.Uuid
+  email                String             @unique @db.VarChar(320)
+  passwordHash         String             @db.VarChar(255)
+  displayName          String             @db.VarChar(120)
+  status               UserStatus         @default(ACTIVE)
+  emailVerifiedAt      DateTime?          @db.Timestamptz(6)
+  createdAt            DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime           @updatedAt @db.Timestamptz(6)
+  roles                UserRole[]
+  studentProfile       StudentProfile?
+  tutorProfile         TutorProfile?
+  tutorApplications    TutorApplication[] @relation("Applicant")
+  reviewedApplications TutorApplication[] @relation("ApplicationReviewer")
+  studentBookings      Booking[]          @relation("StudentBookings")
+  tutorBookings        Booking[]          @relation("TutorBookings")
+  reviewsWritten       Review[]           @relation("ReviewAuthor")
+  reviewsReceived      Review[]           @relation("ReviewTutor")
+  payouts              Payout[]
+  auditLogs            AuditLog[]         @relation("AuditActor")
+  sessions             Session[]
+
+  @@index([status])
+}
+
+model Session {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  tokenHash  String   @unique @db.Char(64)
+  expiresAt  DateTime @db.Timestamptz(6)
+  ipAddress  String?  @db.Inet
+  userAgent  String?  @db.VarChar(500)
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  lastSeenAt DateTime @default(now()) @db.Timestamptz(6)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+}
+
+model Role {
+  id          String     @id @default(uuid()) @db.Uuid
+  name        RoleName   @unique
+  description String?    @db.VarChar(255)
+  createdAt   DateTime   @default(now()) @db.Timestamptz(6)
+  users       UserRole[]
+}
+
+model UserRole {
+  userId    String   @db.Uuid
+  roleId    String   @db.Uuid
+  grantedAt DateTime @default(now()) @db.Timestamptz(6)
+  grantedBy String?  @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+}
+
+model StudentProfile {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @unique @db.Uuid
+  nativeLanguage String?  @db.VarChar(10)
+  timeZone       String   @default("UTC") @db.VarChar(64)
+  bio            String?  @db.Text
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model TutorProfile {
+  id                     String                  @id @default(uuid()) @db.Uuid
+  userId                 String                  @unique @db.Uuid
+  slug                   String                  @unique @db.VarChar(100)
+  headline               String                  @db.VarChar(180)
+  biography              String                  @db.Text
+  timeZone               String                  @default("UTC") @db.VarChar(64)
+  hourlyRateMinor        Int
+  currency               String                  @db.Char(3)
+  status                 TutorProfileStatus      @default(DRAFT)
+  averageRating          Decimal?                @db.Decimal(3, 2)
+  reviewCount            Int                     @default(0)
+  approvedAt             DateTime?               @db.Timestamptz(6)
+  createdAt              DateTime                @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime                @updatedAt @db.Timestamptz(6)
+  user                   User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  languages              TutorLanguage[]
+  availabilityRules      AvailabilityRule[]
+  availabilityExceptions AvailabilityException[]
+
+  @@index([status])
+  @@index([currency, hourlyRateMinor])
+}
+
+model Language {
+  id        String          @id @default(uuid()) @db.Uuid
+  code      String          @unique @db.VarChar(10)
+  nameEn    String          @db.VarChar(100)
+  nameAr    String          @db.VarChar(100)
+  isActive  Boolean         @default(true)
+  createdAt DateTime        @default(now()) @db.Timestamptz(6)
+  tutors    TutorLanguage[]
+
+  @@index([isActive])
+}
+
+model TutorLanguage {
+  tutorProfileId String       @db.Uuid
+  languageId     String       @db.Uuid
+  proficiency    Int
+  isNative       Boolean      @default(false)
+  tutorProfile   TutorProfile @relation(fields: [tutorProfileId], references: [id], onDelete: Cascade)
+  language       Language     @relation(fields: [languageId], references: [id], onDelete: Restrict)
+
+  @@id([tutorProfileId, languageId])
+  @@index([languageId, proficiency])
+}
+
+model TutorApplication {
+  id          String            @id @default(uuid()) @db.Uuid
+  applicantId String            @db.Uuid
+  status      ApplicationStatus @default(DRAFT)
+  submittedAt DateTime?         @db.Timestamptz(6)
+  reviewedAt  DateTime?         @db.Timestamptz(6)
+  reviewerId  String?           @db.Uuid
+  reviewNotes String?           @db.Text
+  createdAt   DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime          @updatedAt @db.Timestamptz(6)
+  applicant   User              @relation("Applicant", fields: [applicantId], references: [id], onDelete: Restrict)
+  reviewer    User?             @relation("ApplicationReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  documents   TutorDocument[]
+
+  @@index([applicantId, status])
+  @@index([status, submittedAt])
+}
+
+model TutorDocument {
+  id            String           @id @default(uuid()) @db.Uuid
+  applicationId String           @db.Uuid
+  documentType  String           @db.VarChar(50)
+  storageKey    String           @db.VarChar(500)
+  status        DocumentStatus   @default(PENDING)
+  uploadedAt    DateTime         @default(now()) @db.Timestamptz(6)
+  verifiedAt    DateTime?        @db.Timestamptz(6)
+  application   TutorApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId, status])
+}
+
+model AvailabilityRule {
+  id             String       @id @default(uuid()) @db.Uuid
+  tutorProfileId String       @db.Uuid
+  dayOfWeek      Int
+  startMinute    Int
+  endMinute      Int
+  timeZone       String       @db.VarChar(64)
+  effectiveFrom  DateTime     @db.Date
+  effectiveUntil DateTime?    @db.Date
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(6)
+  tutorProfile   TutorProfile @relation(fields: [tutorProfileId], references: [id], onDelete: Cascade)
+
+  @@index([tutorProfileId, dayOfWeek, isActive])
+}
+
+model AvailabilityException {
+  id             String       @id @default(uuid()) @db.Uuid
+  tutorProfileId String       @db.Uuid
+  startsAt       DateTime     @db.Timestamptz(6)
+  endsAt         DateTime     @db.Timestamptz(6)
+  isAvailable    Boolean      @default(false)
+  note           String?      @db.VarChar(255)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
+  tutorProfile   TutorProfile @relation(fields: [tutorProfileId], references: [id], onDelete: Cascade)
+
+  @@index([tutorProfileId, startsAt, endsAt])
+}
+
+model Booking {
+  courseId              String?        @db.Uuid
+  course                Course?        @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  id                    String         @id @default(uuid()) @db.Uuid
+  studentId             String         @db.Uuid
+  tutorId               String         @db.Uuid
+  type                  BookingType
+  status                BookingStatus  @default(PENDING_PAYMENT)
+  startsAt              DateTime       @db.Timestamptz(6)
+  endsAt                DateTime       @db.Timestamptz(6)
+  timeZone              String         @db.VarChar(64)
+  priceMinor            Int
+  currency              String         @db.Char(3)
+  commissionBasisPoints Int
+  platformFeeMinor      Int
+  tutorEarningsMinor    Int
+  paymentHoldExpiresAt  DateTime?      @db.Timestamptz(6)
+  cancelledAt           DateTime?      @db.Timestamptz(6)
+  cancellationReason    String?        @db.VarChar(500)
+  createdAt             DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime       @updatedAt @db.Timestamptz(6)
+  student               User           @relation("StudentBookings", fields: [studentId], references: [id], onDelete: Restrict)
+  tutor                 User           @relation("TutorBookings", fields: [tutorId], references: [id], onDelete: Restrict)
+  lessonSession         LessonSession?
+  review                Review?
+  payments              Payment[]
+  ledgerEntries         LedgerEntry[]
+  payoutItems           PayoutItem[]
+
+  @@index([courseId, status])
+  @@index([studentId, status, startsAt])
+  @@index([tutorId, status, startsAt])
+  @@index([status, paymentHoldExpiresAt])
+}
+
+model LessonSession {
+  id          String       @id @default(uuid()) @db.Uuid
+  bookingId   String       @unique @db.Uuid
+  status      LessonStatus @default(SCHEDULED)
+  startedAt   DateTime?    @db.Timestamptz(6)
+  completedAt DateTime?    @db.Timestamptz(6)
+  tutorNotes  String?      @db.Text
+  createdAt   DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime     @updatedAt @db.Timestamptz(6)
+  booking     Booking      @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+}
+
+model Review {
+  id        String   @id @default(uuid()) @db.Uuid
+  bookingId String   @unique @db.Uuid
+  authorId  String   @db.Uuid
+  tutorId   String   @db.Uuid
+  rating    Int
+  comment   String?  @db.Text
+  isVisible Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  booking   Booking  @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  author    User     @relation("ReviewAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  tutor     User     @relation("ReviewTutor", fields: [tutorId], references: [id], onDelete: Restrict)
+
+  @@index([tutorId, isVisible, createdAt])
+}
+
+model Payment {
+  id                String         @id @default(uuid()) @db.Uuid
+  bookingId         String         @db.Uuid
+  provider          String         @db.VarChar(30)
+  providerReference String?        @unique @db.VarChar(255)
+  status            PaymentStatus  @default(PENDING)
+  amountMinor       Int
+  currency          String         @db.Char(3)
+  idempotencyKey    String         @unique @db.VarChar(100)
+  expiresAt         DateTime?      @db.Timestamptz(6)
+  authorizedAt      DateTime?      @db.Timestamptz(6)
+  capturedAt        DateTime?      @db.Timestamptz(6)
+  createdAt         DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime       @updatedAt @db.Timestamptz(6)
+  booking           Booking        @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  events            PaymentEvent[]
+  refunds           Refund[]
+  ledgerEntries     LedgerEntry[]
+
+  @@index([bookingId, status])
+  @@index([status, expiresAt])
+}
+
+model PaymentEvent {
+  id              String           @id @default(uuid()) @db.Uuid
+  paymentId       String           @db.Uuid
+  type            PaymentEventType
+  providerEventId String?          @unique @db.VarChar(255)
+  payload         Json
+  occurredAt      DateTime         @db.Timestamptz(6)
+  receivedAt      DateTime         @default(now()) @db.Timestamptz(6)
+  payment         Payment          @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([paymentId, occurredAt])
+}
+
+model Refund {
+  id                String        @id @default(uuid()) @db.Uuid
+  paymentId         String        @db.Uuid
+  providerReference String?       @unique @db.VarChar(255)
+  status            RefundStatus  @default(PENDING)
+  amountMinor       Int
+  currency          String        @db.Char(3)
+  reason            String        @db.VarChar(500)
+  createdAt         DateTime      @default(now()) @db.Timestamptz(6)
+  completedAt       DateTime?     @db.Timestamptz(6)
+  payment           Payment       @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  ledgerEntries     LedgerEntry[]
+
+  @@index([paymentId, status])
+}
+
+model LedgerEntry {
+  id          String          @id @default(uuid()) @db.Uuid
+  bookingId   String?         @db.Uuid
+  paymentId   String?         @db.Uuid
+  refundId    String?         @db.Uuid
+  account     LedgerAccount
+  direction   LedgerDirection
+  amountMinor Int
+  currency    String          @db.Char(3)
+  description String          @db.VarChar(255)
+  createdAt   DateTime        @default(now()) @db.Timestamptz(6)
+  booking     Booking?        @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  payment     Payment?        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  refund      Refund?         @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  payoutItem  PayoutItem?
+
+  @@index([bookingId])
+  @@index([paymentId])
+  @@index([account, currency, createdAt])
+}
+
+model Payout {
+  id                String       @id @default(uuid()) @db.Uuid
+  tutorId           String       @db.Uuid
+  status            PayoutStatus @default(PENDING)
+  amountMinor       Int
+  currency          String       @db.Char(3)
+  providerReference String?      @unique @db.VarChar(255)
+  periodStart       DateTime     @db.Timestamptz(6)
+  periodEnd         DateTime     @db.Timestamptz(6)
+  paidAt            DateTime?    @db.Timestamptz(6)
+  createdAt         DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime     @updatedAt @db.Timestamptz(6)
+  tutor             User         @relation(fields: [tutorId], references: [id], onDelete: Restrict)
+  items             PayoutItem[]
+
+  @@index([tutorId, status, createdAt])
+}
+
+model PayoutItem {
+  id            String      @id @default(uuid()) @db.Uuid
+  payoutId      String      @db.Uuid
+  bookingId     String      @db.Uuid
+  ledgerEntryId String      @unique @db.Uuid
+  amountMinor   Int
+  createdAt     DateTime    @default(now()) @db.Timestamptz(6)
+  payout        Payout      @relation(fields: [payoutId], references: [id], onDelete: Restrict)
+  booking       Booking     @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  ledgerEntry   LedgerEntry @relation(fields: [ledgerEntryId], references: [id], onDelete: Restrict)
+
+  @@unique([payoutId, bookingId])
+  @@index([bookingId])
+}
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  actorId      String?  @db.Uuid
+  action       String   @db.VarChar(100)
+  resourceType String   @db.VarChar(100)
+  resourceId   String?  @db.Uuid
+  ipAddress    String?  @db.Inet
+  userAgent    String?  @db.VarChar(500)
+  metadata     Json?
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+  actor        User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([resourceType, resourceId, createdAt])
+  @@index([action, createdAt])
+}
