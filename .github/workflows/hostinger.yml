@@ -1,0 +1,72 @@
+name: Test and publish Maharat
+on:
+  push:
+    branches: [hostinger]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maharat-hostinger
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      db:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: test-only
+          MARIADB_DATABASE: maharat_ci
+          MARIADB_USER: ci
+          MARIADB_PASSWORD: temporary
+        ports: ["3306/tcp"]
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Initialize disposable MariaDB
+        run: docker exec -i "${{ job.services.db.id }}" mariadb -uci -ptemporary --default-character-set=utf8mb4 maharat_ci < Maharat-MariaDB.sql
+      - run: npm ci --include=dev
+      - run: npm run build:host
+      - run: npm test --workspace @maharat/api
+      - name: Check production server and database access
+        env:
+          DATABASE_URL: mysql://ci:temporary@127.0.0.1:${{ job.services.db.ports[3306] }}/maharat_ci
+          WEB_ORIGIN: http://127.0.0.1:3000
+          PORT: "3000"
+        run: |
+          set -euo pipefail
+          node server.js &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 2 "$WEB_ORIGIN/api/health" | grep -q maharat-api
+          curl -fsS "$WEB_ORIGIN/api/tutors" | node -e "JSON.parse(require('fs').readFileSync(0,'utf8'))"
+          curl -fsS "$WEB_ORIGIN/" -o "$RUNNER_TEMP/home.html"
+          grep -q '/_next/' "$RUNNER_TEMP/home.html"
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Advance Hostinger deployment branch to the tested commit
+        run: |
+          set -euo pipefail
+          latest=$(git ls-remote --exit-code origin refs/heads/hostinger | cut -f1)
+          test "$latest" = "$GITHUB_SHA"
+          git push origin "$GITHUB_SHA:refs/heads/production"

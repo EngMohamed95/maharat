@@ -10,7 +10,7 @@
 
 ## التطبيق
 
-من Websites اختر Create site ثم Web App واختر الاستيراد من GitHub ثم المستودع EngMohamed95/maharat وفرع hostinger. جذر المشروع هو المجلد اللي فيه package.json وserver.js. اختَر Other لو متاح لتشغيل الخادم الموحّد.
+من Websites اختر Create site ثم Web App واختر الاستيراد من GitHub ثم المستودع EngMohamed95/maharat وفرع production. جذر المشروع هو المجلد اللي فيه package.json وserver.js. اختَر Other لو متاح لتشغيل الخادم الموحّد.
 
 | الإعداد | القيمة |
 | --- | --- |
@@ -35,3 +35,9 @@ DATABASE_URL=mysql://USERNAME:PASSWORD@HOST:3306/DATABASE
 افتح /api/health و/api/tutors ثم سجّل حسابًا واختبر الدخول عبر HTTPS. قائمة المدرّسين بتبدأ فارغة. لإنشاء أول مدير، سجّل حسابك وتأكد من معرّفه في User، ثم أضف صفًا في UserRole يربط userId بمعرّف دور ADMIN من Role. لا يوجد مدير افتراضي.
 
 حماية المواعيد من التداخل تعتمد على معاملات التطبيق وأقفال الصفوف. استخدم التطبيق لإنشاء الحجوزات. خذ نسخة احتياطية قبل أي تحديث. ملف SQL للتأسيس الأول فقط.
+
+## النشر التلقائي
+
+اربط تطبيق Node.js في Hostinger بحساب GitHub واختر فرع production وفعّل Auto-deployment. ارفع تعديلات الكود إلى hostinger. يتحقق GitHub Actions من البناء والاختبارات ويشغّل الخادم بقاعدة مؤقتة، ثم يحدّث production عند النجاح. راجع سجل Hostinger للتأكد من اكتمال النشر. لا تستخدم فرع main لهذا التطبيق.
+
+اضبط WEB_ORIGIN على https://maharat.devmo.pro واحفظ DATABASE_URL في Hostinger فقط. لا تعِد استيراد ملف التأسيس عند تحديث الكود. أي تغيير لاحق لبنية قاعدة الإنتاج يحتاج ترحيلًا مستقلًا.
