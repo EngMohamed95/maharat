@@ -1,4 +1,4 @@
-﻿# رفع مهارات على Hostinger باستخدام MariaDB
+# رفع مهارات على Hostinger باستخدام MariaDB
 
 النسخة دي مستقلة عن نسخة PostgreSQL. استخدم فرع hostinger مع ملف Maharat-MariaDB.sql الموجود في جذر المشروع. ملف SQL بيجهّز قاعدة جديدة بالأدوار واللغات فقط. لا يحتوي على حسابات أو حجوزات أو بيانات تجريبية. الدفع ما زال محاكاة.
 
@@ -10,7 +10,7 @@
 
 ## التطبيق
 
-من Websites اختر Create site ثم Web App واختر الاستيراد من GitHub ثم المستودع EngMohamed95/maharat وفرع production. جذر المشروع هو المجلد اللي فيه package.json وserver.js. اختَر Other لو متاح لتشغيل الخادم الموحّد.
+استخدم الموقع الموجود maharat.devmo.pro. يتولى GitHub Actions إرسال ملفات المشروع إلى Hostinger مباشرة بأداة Hostinger CLI. لا تحتاج ربط GitHub في لوحة الاستضافة أو إنشاء موقع جديد.
 
 | الإعداد | القيمة |
 | --- | --- |
@@ -24,7 +24,7 @@
 
 ```
 NPM_CONFIG_INCLUDE=dev
-WEB_ORIGIN=https://example.com
+WEB_ORIGIN=https://maharat.devmo.pro
 DATABASE_URL=mysql://USERNAME:PASSWORD@HOST:3306/DATABASE
 ```
 
@@ -36,8 +36,13 @@ DATABASE_URL=mysql://USERNAME:PASSWORD@HOST:3306/DATABASE
 
 حماية المواعيد من التداخل تعتمد على معاملات التطبيق وأقفال الصفوف. استخدم التطبيق لإنشاء الحجوزات. خذ نسخة احتياطية قبل أي تحديث. ملف SQL للتأسيس الأول فقط.
 
-## النشر التلقائي
+## النشر التلقائي عبر Hostinger API
 
-اربط تطبيق Node.js في Hostinger بحساب GitHub واختر فرع production وفعّل Auto-deployment. ارفع تعديلات الكود إلى hostinger. يتحقق GitHub Actions من البناء والاختبارات ويشغّل الخادم بقاعدة مؤقتة، ثم يحدّث production عند النجاح. راجع سجل Hostinger للتأكد من اكتمال النشر. لا تستخدم فرع main لهذا التطبيق.
+1. احفظ المتغيرات الثلاثة بالأعلى في متغيرات البيئة للموقع في Hostinger. اترك بيانات قاعدة البيانات هناك فقط.
+2. أنشئ رمزًا مخصصًا من حساب مالك الاستضافة عبر Account Information ثم API ثم New token. اختر أقل صلاحيات متاحة ومدة صلاحية مناسبة، وجدّد الرمز قبل انتهائه.
+3. في [أسرار GitHub Actions](https://github.com/EngMohamed95/maharat/settings/secrets/actions/new) احفظ الرمز باسم HOSTINGER_API_TOKEN. لا تنسخه في الكود أو المحادثات أو صور الشاشة.
+4. شغّل آخر عملية على فرع hostinger من [Actions](https://github.com/EngMohamed95/maharat/actions) باختيار Re-run all jobs. بعد ذلك كل دفعة تغييرات على هذا الفرع تشغّل النشر تلقائيًا. لا تفعّل نشرًا موازيًا من لوحة Hostinger.
 
-اضبط WEB_ORIGIN على https://maharat.devmo.pro واحفظ DATABASE_URL في Hostinger فقط. لا تعِد استيراد ملف التأسيس عند تحديث الكود. أي تغيير لاحق لبنية قاعدة الإنتاج يحتاج ترحيلًا مستقلًا.
+يتحقق المسار من البناء والاختبارات باستخدام MariaDB مؤقتة، ثم يحدّث production كمرجع للنسخة المختبرة. خطوة deploy ترفع النسخة المختبرة مباشرة إلى maharat.devmo.pro وتستبدل ملفات الموقع. لا تشمل الحزمة ملف SQL، ولا تُعيد تهيئة قاعدة البيانات. عند غياب المفتاح يتخطى المسار الرفع ويعرض تحذيرًا. راجع نجاح خطوة Verify live API and homepage لمعرفة نتيجة النشر الفعلية.
+
+أي تغيير لاحق لبنية قاعدة الإنتاج يحتاج ترحيلًا مستقلًا. لا تستورد ملف التأسيس مرة أخرى.

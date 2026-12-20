@@ -94,7 +94,7 @@ jobs:
           test -n "$exe"
           echo "$(realpath "$(dirname "$exe")")" >> "$GITHUB_PATH"
           "$exe" up --help > options.txt
-          for flag in domain type app-type entry-file build-script node-version package-manager message yes dry-run; do
+          for flag in domain type app-type root-directory output-directory entry-file build-script node-version package-manager message yes dry-run; do
             grep -q -- "--$flag" options.txt
           done
           "$exe" hosting nodejs list-environment-variables --help >/dev/null
@@ -131,7 +131,7 @@ jobs:
                   for item in obj: yield from names(item)
           missing = {"DATABASE_URL","WEB_ORIGIN","NPM_CONFIG_INCLUDE"} - set(names(data))
           if missing: sys.exit("Set in Hostinger first: "+", ".join(sorted(missing)))'
-          args=(up . --domain "$DOMAIN" --type nodejs --app-type other --entry-file server.js --build-script build:host --node-version 22 --package-manager npm --message "Maharat ${GITHUB_SHA:0:12}")
+          args=(up . --domain "$DOMAIN" --type nodejs --app-type other --root-directory . --output-directory=- --entry-file server.js --build-script build:host --node-version 22 --package-manager npm --message "Maharat ${GITHUB_SHA:0:12}")
           hostinger "${args[@]}" --dry-run --format json >/dev/null
           hostinger "${args[@]}" --yes --format json >/dev/null
       - name: Verify live API and homepage
