@@ -8,7 +8,7 @@ permissions:
 
 concurrency:
   group: maharat-hostinger
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   verify:
@@ -70,3 +70,83 @@ jobs:
           latest=$(git ls-remote --exit-code origin refs/heads/hostinger | cut -f1)
           test "$latest" = "$GITHUB_SHA"
           git push origin "$GITHUB_SHA:refs/heads/production"
+
+  deploy:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare the tested source and verify Hostinger CLI
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/app" "$RUNNER_TEMP/cli"
+          git archive "$GITHUB_SHA" apps packages package.json package-lock.json server.js build.cjs | tar -x -C "$RUNNER_TEMP/app"
+          cd "$RUNNER_TEMP/cli"
+          curl -fsSL --retry 3 https://github.com/hostinger/api-cli/releases/download/v10.1.3/hostinger-10.1.3-linux-amd64.tar.gz -o cli.tar.gz
+          echo '846fcfd0cee07b07f9f4cee918fca33aaee50f00377e9180af3bf622adba54cd  cli.tar.gz' | sha256sum -c -
+          tar -xzf cli.tar.gz
+          exe=$(find . -type f -name hostinger -print -quit)
+          test -n "$exe"
+          echo "$(realpath "$(dirname "$exe")")" >> "$GITHUB_PATH"
+          "$exe" up --help > options.txt
+          for flag in domain type app-type entry-file build-script node-version package-manager message yes dry-run; do
+            grep -q -- "--$flag" options.txt
+          done
+          "$exe" hosting nodejs list-environment-variables --help >/dev/null
+      - name: Check deployment configuration
+        id: config
+        env:
+          TOKEN: ${{ secrets.HOSTINGER_API_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::No HOSTINGER_API_TOKEN. Verified source only. Add the Actions secret and re-run this workflow."
+            echo "### Hostinger upload pending — add HOSTINGER_API_TOKEN, then re-run all jobs." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy existing maharat.devmo.pro via Hostinger API
+        if: steps.config.outputs.ready == 'true'
+        env:
+          HOSTINGER_API_TOKEN: ${{ secrets.HOSTINGER_API_TOKEN }}
+          HOSTINGER_NONINTERACTIVE: "1"
+          DOMAIN: maharat.devmo.pro
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/app"
+          hostinger hosting nodejs list-environment-variables "$DOMAIN" --format json | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          def names(obj):
+              if isinstance(obj, dict):
+                  yield from obj.keys()
+                  for k,v in obj.items():
+                      if k in ("name", "key", "variable") and isinstance(v,str): yield v
+                      yield from names(v)
+              elif isinstance(obj,list):
+                  for item in obj: yield from names(item)
+          missing = {"DATABASE_URL","WEB_ORIGIN","NPM_CONFIG_INCLUDE"} - set(names(data))
+          if missing: sys.exit("Set in Hostinger first: "+", ".join(sorted(missing)))'
+          args=(up . --domain "$DOMAIN" --type nodejs --app-type other --entry-file server.js --build-script build:host --node-version 22 --package-manager npm --message "Maharat ${GITHUB_SHA:0:12}")
+          hostinger "${args[@]}" --dry-run --format json >/dev/null
+          hostinger "${args[@]}" --yes --format json >/dev/null
+      - name: Verify live API and homepage
+        if: steps.config.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          site=https://maharat.devmo.pro
+          for attempt in {1..18}; do
+            if curl -fsS --max-time 10 "$site/api/health" | jq -e '.service=="maharat-api" and .status=="ok"' >/dev/null; then
+              curl -fsS --max-time 20 "$site/api/tutors" | jq -e 'type == "array" or type == "object"' >/dev/null
+              curl -fsS --max-time 20 "$site/" -o "$RUNNER_TEMP/home.html"
+              grep -q '/_next/' "$RUNNER_TEMP/home.html"
+              echo "Live check passed: $site" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
