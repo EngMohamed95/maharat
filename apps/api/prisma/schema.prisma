@@ -4,7 +4,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "mysql"
 }
 
 enum UserStatus {
@@ -131,18 +131,18 @@ enum EnrollmentStatus {
 /// PRIVATE: a label for one-to-one bookings. GROUP: fixed sessions, a seat limit and one price per student;
 /// it starts when the seats fill or the tutor starts it, and is cancelled (with refunds) if still OPEN at its first session.
 model Course {
-  id                 String             @id @default(uuid()) @db.Uuid
-  tutorId            String             @db.Uuid
+  id                 String             @id @default(uuid()) @db.Char(36)
+  tutorId            String             @db.Char(36)
   title              String             @db.VarChar(120)
   description        String             @db.VarChar(1000)
-  createdAt          DateTime           @default(now()) @db.Timestamptz(6)
+  createdAt          DateTime           @default(now()) @db.DateTime(3)
   kind               CourseKind         @default(PRIVATE)
   status             CourseStatus       @default(OPEN)
   capacity           Int?
   priceMinor         Int?
   currency           String?            @db.Char(3)
-  startedAt          DateTime?          @db.Timestamptz(6)
-  cancelledAt        DateTime?          @db.Timestamptz(6)
+  startedAt          DateTime?          @db.DateTime(3)
+  cancelledAt        DateTime?          @db.DateTime(3)
   cancellationReason String?            @db.VarChar(500)
   tutor              User               @relation(fields: [tutorId], references: [id], onDelete: Cascade)
   bookings           Booking[]
@@ -154,10 +154,10 @@ model Course {
 }
 
 model CourseSession {
-  id       String   @id @default(uuid()) @db.Uuid
-  courseId String   @db.Uuid
-  startsAt DateTime @db.Timestamptz(6)
-  endsAt   DateTime @db.Timestamptz(6)
+  id       String   @id @default(uuid()) @db.Char(36)
+  courseId String   @db.Char(36)
+  startsAt DateTime @db.DateTime(3)
+  endsAt   DateTime @db.DateTime(3)
   course   Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
 
   @@index([courseId, startsAt])
@@ -165,9 +165,9 @@ model CourseSession {
 
 /// A student's seat in a GROUP course. The development mock payment is captured on enrolment and refunded on cancellation.
 model CourseEnrollment {
-  id                    String           @id @default(uuid()) @db.Uuid
-  courseId              String           @db.Uuid
-  studentId             String           @db.Uuid
+  id                    String           @id @default(uuid()) @db.Char(36)
+  courseId              String           @db.Char(36)
+  studentId             String           @db.Char(36)
   status                EnrollmentStatus @default(ACTIVE)
   priceMinor            Int
   currency              String           @db.Char(3)
@@ -175,12 +175,12 @@ model CourseEnrollment {
   platformFeeMinor      Int
   tutorEarningsMinor    Int
   paymentReference      String           @unique @db.VarChar(100)
-  paidAt                DateTime         @db.Timestamptz(6)
-  refundedAt            DateTime?        @db.Timestamptz(6)
-  cancelledAt           DateTime?        @db.Timestamptz(6)
+  paidAt                DateTime         @db.DateTime(3)
+  refundedAt            DateTime?        @db.DateTime(3)
+  cancelledAt           DateTime?        @db.DateTime(3)
   cancellationReason    String?          @db.VarChar(500)
-  createdAt             DateTime         @default(now()) @db.Timestamptz(6)
-  updatedAt             DateTime         @updatedAt @db.Timestamptz(6)
+  createdAt             DateTime         @default(now()) @db.DateTime(3)
+  updatedAt             DateTime         @updatedAt @db.DateTime(3)
   course                Course           @relation(fields: [courseId], references: [id], onDelete: Restrict)
   student               User             @relation("StudentEnrollments", fields: [studentId], references: [id], onDelete: Restrict)
 
@@ -190,17 +190,17 @@ model CourseEnrollment {
 }
 
 model User {
-  avatar               String?            @db.Text
+  avatar               String?            @db.LongText
   courses              Course[]
   enrollments          CourseEnrollment[] @relation("StudentEnrollments")
-  id                   String             @id @default(uuid()) @db.Uuid
+  id                   String             @id @default(uuid()) @db.Char(36)
   email                String             @unique @db.VarChar(320)
   passwordHash         String             @db.VarChar(255)
   displayName          String             @db.VarChar(120)
   status               UserStatus         @default(ACTIVE)
-  emailVerifiedAt      DateTime?          @db.Timestamptz(6)
-  createdAt            DateTime           @default(now()) @db.Timestamptz(6)
-  updatedAt            DateTime           @updatedAt @db.Timestamptz(6)
+  emailVerifiedAt      DateTime?          @db.DateTime(3)
+  createdAt            DateTime           @default(now()) @db.DateTime(3)
+  updatedAt            DateTime           @updatedAt @db.DateTime(3)
   roles                UserRole[]
   studentProfile       StudentProfile?
   tutorProfile         TutorProfile?
@@ -218,14 +218,14 @@ model User {
 }
 
 model Session {
-  id         String   @id @default(uuid()) @db.Uuid
-  userId     String   @db.Uuid
+  id         String   @id @default(uuid()) @db.Char(36)
+  userId     String   @db.Char(36)
   tokenHash  String   @unique @db.Char(64)
-  expiresAt  DateTime @db.Timestamptz(6)
-  ipAddress  String?  @db.Inet
+  expiresAt  DateTime @db.DateTime(3)
+  ipAddress  String?  @db.VarChar(45)
   userAgent  String?  @db.VarChar(500)
-  createdAt  DateTime @default(now()) @db.Timestamptz(6)
-  lastSeenAt DateTime @default(now()) @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @db.DateTime(3)
+  lastSeenAt DateTime @default(now()) @db.DateTime(3)
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
@@ -233,18 +233,18 @@ model Session {
 }
 
 model Role {
-  id          String     @id @default(uuid()) @db.Uuid
+  id          String     @id @default(uuid()) @db.Char(36)
   name        RoleName   @unique
   description String?    @db.VarChar(255)
-  createdAt   DateTime   @default(now()) @db.Timestamptz(6)
+  createdAt   DateTime   @default(now()) @db.DateTime(3)
   users       UserRole[]
 }
 
 model UserRole {
-  userId    String   @db.Uuid
-  roleId    String   @db.Uuid
-  grantedAt DateTime @default(now()) @db.Timestamptz(6)
-  grantedBy String?  @db.Uuid
+  userId    String   @db.Char(36)
+  roleId    String   @db.Char(36)
+  grantedAt DateTime @default(now()) @db.DateTime(3)
+  grantedBy String?  @db.Char(36)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   role      Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
 
@@ -253,19 +253,19 @@ model UserRole {
 }
 
 model StudentProfile {
-  id             String   @id @default(uuid()) @db.Uuid
-  userId         String   @unique @db.Uuid
+  id             String   @id @default(uuid()) @db.Char(36)
+  userId         String   @unique @db.Char(36)
   nativeLanguage String?  @db.VarChar(10)
   timeZone       String   @default("UTC") @db.VarChar(64)
   bio            String?  @db.Text
-  createdAt      DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @db.DateTime(3)
+  updatedAt      DateTime @updatedAt @db.DateTime(3)
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model TutorProfile {
-  id                     String                  @id @default(uuid()) @db.Uuid
-  userId                 String                  @unique @db.Uuid
+  id                     String                  @id @default(uuid()) @db.Char(36)
+  userId                 String                  @unique @db.Char(36)
   slug                   String                  @unique @db.VarChar(100)
   headline               String                  @db.VarChar(180)
   biography              String                  @db.Text
@@ -275,9 +275,9 @@ model TutorProfile {
   status                 TutorProfileStatus      @default(DRAFT)
   averageRating          Decimal?                @db.Decimal(3, 2)
   reviewCount            Int                     @default(0)
-  approvedAt             DateTime?               @db.Timestamptz(6)
-  createdAt              DateTime                @default(now()) @db.Timestamptz(6)
-  updatedAt              DateTime                @updatedAt @db.Timestamptz(6)
+  approvedAt             DateTime?               @db.DateTime(3)
+  createdAt              DateTime                @default(now()) @db.DateTime(3)
+  updatedAt              DateTime                @updatedAt @db.DateTime(3)
   user                   User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
   languages              TutorLanguage[]
   availabilityRules      AvailabilityRule[]
@@ -288,20 +288,20 @@ model TutorProfile {
 }
 
 model Language {
-  id        String          @id @default(uuid()) @db.Uuid
+  id        String          @id @default(uuid()) @db.Char(36)
   code      String          @unique @db.VarChar(10)
   nameEn    String          @db.VarChar(100)
   nameAr    String          @db.VarChar(100)
   isActive  Boolean         @default(true)
-  createdAt DateTime        @default(now()) @db.Timestamptz(6)
+  createdAt DateTime        @default(now()) @db.DateTime(3)
   tutors    TutorLanguage[]
 
   @@index([isActive])
 }
 
 model TutorLanguage {
-  tutorProfileId String       @db.Uuid
-  languageId     String       @db.Uuid
+  tutorProfileId String       @db.Char(36)
+  languageId     String       @db.Char(36)
   proficiency    Int
   isNative       Boolean      @default(false)
   tutorProfile   TutorProfile @relation(fields: [tutorProfileId], references: [id], onDelete: Cascade)
@@ -312,15 +312,15 @@ model TutorLanguage {
 }
 
 model TutorApplication {
-  id          String            @id @default(uuid()) @db.Uuid
-  applicantId String            @db.Uuid
+  id          String            @id @default(uuid()) @db.Char(36)
+  applicantId String            @db.Char(36)
   status      ApplicationStatus @default(DRAFT)
-  submittedAt DateTime?         @db.Timestamptz(6)
-  reviewedAt  DateTime?         @db.Timestamptz(6)
-  reviewerId  String?           @db.Uuid
+  submittedAt DateTime?         @db.DateTime(3)
+  reviewedAt  DateTime?         @db.DateTime(3)
+  reviewerId  String?           @db.Char(36)
   reviewNotes String?           @db.Text
-  createdAt   DateTime          @default(now()) @db.Timestamptz(6)
-  updatedAt   DateTime          @updatedAt @db.Timestamptz(6)
+  createdAt   DateTime          @default(now()) @db.DateTime(3)
+  updatedAt   DateTime          @updatedAt @db.DateTime(3)
   applicant   User              @relation("Applicant", fields: [applicantId], references: [id], onDelete: Restrict)
   reviewer    User?             @relation("ApplicationReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
   documents   TutorDocument[]
@@ -330,21 +330,21 @@ model TutorApplication {
 }
 
 model TutorDocument {
-  id            String           @id @default(uuid()) @db.Uuid
-  applicationId String           @db.Uuid
+  id            String           @id @default(uuid()) @db.Char(36)
+  applicationId String           @db.Char(36)
   documentType  String           @db.VarChar(50)
   storageKey    String           @db.VarChar(500)
   status        DocumentStatus   @default(PENDING)
-  uploadedAt    DateTime         @default(now()) @db.Timestamptz(6)
-  verifiedAt    DateTime?        @db.Timestamptz(6)
+  uploadedAt    DateTime         @default(now()) @db.DateTime(3)
+  verifiedAt    DateTime?        @db.DateTime(3)
   application   TutorApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 
   @@index([applicationId, status])
 }
 
 model AvailabilityRule {
-  id             String       @id @default(uuid()) @db.Uuid
-  tutorProfileId String       @db.Uuid
+  id             String       @id @default(uuid()) @db.Char(36)
+  tutorProfileId String       @db.Char(36)
   dayOfWeek      Int
   startMinute    Int
   endMinute      Int
@@ -352,49 +352,49 @@ model AvailabilityRule {
   effectiveFrom  DateTime     @db.Date
   effectiveUntil DateTime?    @db.Date
   isActive       Boolean      @default(true)
-  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
-  updatedAt      DateTime     @updatedAt @db.Timestamptz(6)
+  createdAt      DateTime     @default(now()) @db.DateTime(3)
+  updatedAt      DateTime     @updatedAt @db.DateTime(3)
   tutorProfile   TutorProfile @relation(fields: [tutorProfileId], references: [id], onDelete: Cascade)
 
   @@index([tutorProfileId, dayOfWeek, isActive])
 }
 
 model AvailabilityException {
-  id             String       @id @default(uuid()) @db.Uuid
-  tutorProfileId String       @db.Uuid
-  startsAt       DateTime     @db.Timestamptz(6)
-  endsAt         DateTime     @db.Timestamptz(6)
+  id             String       @id @default(uuid()) @db.Char(36)
+  tutorProfileId String       @db.Char(36)
+  startsAt       DateTime     @db.DateTime(3)
+  endsAt         DateTime     @db.DateTime(3)
   isAvailable    Boolean      @default(false)
   note           String?      @db.VarChar(255)
-  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
+  createdAt      DateTime     @default(now()) @db.DateTime(3)
   tutorProfile   TutorProfile @relation(fields: [tutorProfileId], references: [id], onDelete: Cascade)
 
   @@index([tutorProfileId, startsAt, endsAt])
 }
 
 model Booking {
-  courseId              String?        @db.Uuid
+  courseId              String?        @db.Char(36)
   course                Course?        @relation(fields: [courseId], references: [id], onDelete: SetNull)
-  id                    String         @id @default(uuid()) @db.Uuid
-  studentId             String         @db.Uuid
-  tutorId               String         @db.Uuid
+  id                    String         @id @default(uuid()) @db.Char(36)
+  studentId             String         @db.Char(36)
+  tutorId               String         @db.Char(36)
   type                  BookingType
   status                BookingStatus  @default(PENDING_PAYMENT)
-  startsAt              DateTime       @db.Timestamptz(6)
-  endsAt                DateTime       @db.Timestamptz(6)
+  startsAt              DateTime       @db.DateTime(3)
+  endsAt                DateTime       @db.DateTime(3)
   timeZone              String         @db.VarChar(64)
   priceMinor            Int
   currency              String         @db.Char(3)
   commissionBasisPoints Int
   platformFeeMinor      Int
   tutorEarningsMinor    Int
-  paymentHoldExpiresAt  DateTime?      @db.Timestamptz(6)
-  cancelledAt           DateTime?      @db.Timestamptz(6)
+  paymentHoldExpiresAt  DateTime?      @db.DateTime(3)
+  cancelledAt           DateTime?      @db.DateTime(3)
   cancellationReason    String?        @db.VarChar(500)
-  createdAt             DateTime       @default(now()) @db.Timestamptz(6)
-  updatedAt             DateTime       @updatedAt @db.Timestamptz(6)
-  student               User           @relation("StudentBookings", fields: [studentId], references: [id], onDelete: Restrict)
-  tutor                 User           @relation("TutorBookings", fields: [tutorId], references: [id], onDelete: Restrict)
+  createdAt             DateTime       @default(now()) @db.DateTime(3)
+  updatedAt             DateTime       @updatedAt @db.DateTime(3)
+  student               User           @relation("StudentBookings", fields: [studentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tutor                 User           @relation("TutorBookings", fields: [tutorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   lessonSession         LessonSession?
   review                Review?
   payments              Payment[]
@@ -408,27 +408,27 @@ model Booking {
 }
 
 model LessonSession {
-  id          String       @id @default(uuid()) @db.Uuid
-  bookingId   String       @unique @db.Uuid
+  id          String       @id @default(uuid()) @db.Char(36)
+  bookingId   String       @unique @db.Char(36)
   status      LessonStatus @default(SCHEDULED)
-  startedAt   DateTime?    @db.Timestamptz(6)
-  completedAt DateTime?    @db.Timestamptz(6)
+  startedAt   DateTime?    @db.DateTime(3)
+  completedAt DateTime?    @db.DateTime(3)
   tutorNotes  String?      @db.Text
-  createdAt   DateTime     @default(now()) @db.Timestamptz(6)
-  updatedAt   DateTime     @updatedAt @db.Timestamptz(6)
+  createdAt   DateTime     @default(now()) @db.DateTime(3)
+  updatedAt   DateTime     @updatedAt @db.DateTime(3)
   booking     Booking      @relation(fields: [bookingId], references: [id], onDelete: Restrict)
 }
 
 model Review {
-  id        String   @id @default(uuid()) @db.Uuid
-  bookingId String   @unique @db.Uuid
-  authorId  String   @db.Uuid
-  tutorId   String   @db.Uuid
+  id        String   @id @default(uuid()) @db.Char(36)
+  bookingId String   @unique @db.Char(36)
+  authorId  String   @db.Char(36)
+  tutorId   String   @db.Char(36)
   rating    Int
   comment   String?  @db.Text
   isVisible Boolean  @default(true)
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  updatedAt DateTime @updatedAt @db.DateTime(3)
   booking   Booking  @relation(fields: [bookingId], references: [id], onDelete: Restrict)
   author    User     @relation("ReviewAuthor", fields: [authorId], references: [id], onDelete: Restrict)
   tutor     User     @relation("ReviewTutor", fields: [tutorId], references: [id], onDelete: Restrict)
@@ -437,19 +437,19 @@ model Review {
 }
 
 model Payment {
-  id                String         @id @default(uuid()) @db.Uuid
-  bookingId         String         @db.Uuid
+  id                String         @id @default(uuid()) @db.Char(36)
+  bookingId         String         @db.Char(36)
   provider          String         @db.VarChar(30)
   providerReference String?        @unique @db.VarChar(255)
   status            PaymentStatus  @default(PENDING)
   amountMinor       Int
   currency          String         @db.Char(3)
   idempotencyKey    String         @unique @db.VarChar(100)
-  expiresAt         DateTime?      @db.Timestamptz(6)
-  authorizedAt      DateTime?      @db.Timestamptz(6)
-  capturedAt        DateTime?      @db.Timestamptz(6)
-  createdAt         DateTime       @default(now()) @db.Timestamptz(6)
-  updatedAt         DateTime       @updatedAt @db.Timestamptz(6)
+  expiresAt         DateTime?      @db.DateTime(3)
+  authorizedAt      DateTime?      @db.DateTime(3)
+  capturedAt        DateTime?      @db.DateTime(3)
+  createdAt         DateTime       @default(now()) @db.DateTime(3)
+  updatedAt         DateTime       @updatedAt @db.DateTime(3)
   booking           Booking        @relation(fields: [bookingId], references: [id], onDelete: Restrict)
   events            PaymentEvent[]
   refunds           Refund[]
@@ -460,28 +460,28 @@ model Payment {
 }
 
 model PaymentEvent {
-  id              String           @id @default(uuid()) @db.Uuid
-  paymentId       String           @db.Uuid
+  id              String           @id @default(uuid()) @db.Char(36)
+  paymentId       String           @db.Char(36)
   type            PaymentEventType
   providerEventId String?          @unique @db.VarChar(255)
   payload         Json
-  occurredAt      DateTime         @db.Timestamptz(6)
-  receivedAt      DateTime         @default(now()) @db.Timestamptz(6)
+  occurredAt      DateTime         @db.DateTime(3)
+  receivedAt      DateTime         @default(now()) @db.DateTime(3)
   payment         Payment          @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
   @@index([paymentId, occurredAt])
 }
 
 model Refund {
-  id                String        @id @default(uuid()) @db.Uuid
-  paymentId         String        @db.Uuid
+  id                String        @id @default(uuid()) @db.Char(36)
+  paymentId         String        @db.Char(36)
   providerReference String?       @unique @db.VarChar(255)
   status            RefundStatus  @default(PENDING)
   amountMinor       Int
   currency          String        @db.Char(3)
   reason            String        @db.VarChar(500)
-  createdAt         DateTime      @default(now()) @db.Timestamptz(6)
-  completedAt       DateTime?     @db.Timestamptz(6)
+  createdAt         DateTime      @default(now()) @db.DateTime(3)
+  completedAt       DateTime?     @db.DateTime(3)
   payment           Payment       @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   ledgerEntries     LedgerEntry[]
 
@@ -489,19 +489,19 @@ model Refund {
 }
 
 model LedgerEntry {
-  id          String          @id @default(uuid()) @db.Uuid
-  bookingId   String?         @db.Uuid
-  paymentId   String?         @db.Uuid
-  refundId    String?         @db.Uuid
+  id          String          @id @default(uuid()) @db.Char(36)
+  bookingId   String?         @db.Char(36)
+  paymentId   String?         @db.Char(36)
+  refundId    String?         @db.Char(36)
   account     LedgerAccount
   direction   LedgerDirection
   amountMinor Int
   currency    String          @db.Char(3)
   description String          @db.VarChar(255)
-  createdAt   DateTime        @default(now()) @db.Timestamptz(6)
-  booking     Booking?        @relation(fields: [bookingId], references: [id], onDelete: Restrict)
-  payment     Payment?        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
-  refund      Refund?         @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  createdAt   DateTime        @default(now()) @db.DateTime(3)
+  booking     Booking?        @relation(fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  payment     Payment?        @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  refund      Refund?         @relation(fields: [refundId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   payoutItem  PayoutItem?
 
   @@index([bookingId])
@@ -510,17 +510,17 @@ model LedgerEntry {
 }
 
 model Payout {
-  id                String       @id @default(uuid()) @db.Uuid
-  tutorId           String       @db.Uuid
+  id                String       @id @default(uuid()) @db.Char(36)
+  tutorId           String       @db.Char(36)
   status            PayoutStatus @default(PENDING)
   amountMinor       Int
   currency          String       @db.Char(3)
   providerReference String?      @unique @db.VarChar(255)
-  periodStart       DateTime     @db.Timestamptz(6)
-  periodEnd         DateTime     @db.Timestamptz(6)
-  paidAt            DateTime?    @db.Timestamptz(6)
-  createdAt         DateTime     @default(now()) @db.Timestamptz(6)
-  updatedAt         DateTime     @updatedAt @db.Timestamptz(6)
+  periodStart       DateTime     @db.DateTime(3)
+  periodEnd         DateTime     @db.DateTime(3)
+  paidAt            DateTime?    @db.DateTime(3)
+  createdAt         DateTime     @default(now()) @db.DateTime(3)
+  updatedAt         DateTime     @updatedAt @db.DateTime(3)
   tutor             User         @relation(fields: [tutorId], references: [id], onDelete: Restrict)
   items             PayoutItem[]
 
@@ -528,12 +528,12 @@ model Payout {
 }
 
 model PayoutItem {
-  id            String      @id @default(uuid()) @db.Uuid
-  payoutId      String      @db.Uuid
-  bookingId     String      @db.Uuid
-  ledgerEntryId String      @unique @db.Uuid
+  id            String      @id @default(uuid()) @db.Char(36)
+  payoutId      String      @db.Char(36)
+  bookingId     String      @db.Char(36)
+  ledgerEntryId String      @unique @db.Char(36)
   amountMinor   Int
-  createdAt     DateTime    @default(now()) @db.Timestamptz(6)
+  createdAt     DateTime    @default(now()) @db.DateTime(3)
   payout        Payout      @relation(fields: [payoutId], references: [id], onDelete: Restrict)
   booking       Booking     @relation(fields: [bookingId], references: [id], onDelete: Restrict)
   ledgerEntry   LedgerEntry @relation(fields: [ledgerEntryId], references: [id], onDelete: Restrict)
@@ -543,15 +543,15 @@ model PayoutItem {
 }
 
 model AuditLog {
-  id           String   @id @default(uuid()) @db.Uuid
-  actorId      String?  @db.Uuid
+  id           String   @id @default(uuid()) @db.Char(36)
+  actorId      String?  @db.Char(36)
   action       String   @db.VarChar(100)
   resourceType String   @db.VarChar(100)
-  resourceId   String?  @db.Uuid
-  ipAddress    String?  @db.Inet
+  resourceId   String?  @db.Char(36)
+  ipAddress    String?  @db.VarChar(45)
   userAgent    String?  @db.VarChar(500)
   metadata     Json?
-  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+  createdAt    DateTime @default(now()) @db.DateTime(3)
   actor        User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([actorId, createdAt])

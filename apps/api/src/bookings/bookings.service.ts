@@ -66,6 +66,7 @@ export class BookingsService {
   ) {
     const { startsAt, endsAt, priceMinor, commissionBasisPoints, platformFeeMinor, tutorEarningsMinor, currency, baseKey } = quote;
     return this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM \`User\` WHERE id IN (${student.id}, ${dto.tutorId}) ORDER BY id FOR UPDATE`;
         // A replay of the same request returns the still-active booking. Once that booking is cancelled or
         // expired, the same request may book the slot again under a new attempt-suffixed key. The lookup uses
         // the indexed booking columns (not a LIKE scan of Payment) to keep serializable predicate locks narrow.
@@ -82,7 +83,7 @@ export class BookingsService {
         if (active && active.courseId !== (dto.courseId ?? null)) throw new ConflictException("Time already reserved");
         if (active) return tx.booking.findUniqueOrThrow({ where: { id: active.id }, include: this.bookingInclude });
         const idempotencyKey = previous.length ? `${baseKey}-${previous.length}` : baseKey;
-        // Group course sessions are not Booking rows, so the database overlap constraint cannot see them.
+        // Check both group and private lessons under the participant locks.
         if (await scheduleConflict(tx, { tutorId: dto.tutorId, studentId: student.id }, [{ startsAt, endsAt }])) {
           throw new ConflictException("This time overlaps an active booking for the tutor or student");
         }

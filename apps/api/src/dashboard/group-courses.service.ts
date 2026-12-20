@@ -99,7 +99,7 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
 
     return this.db.$transaction(async (tx) => {
       // Serialise schedule changes per tutor so two concurrent publishes cannot both pass the conflict check.
-      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${tutor.id}::uuid FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM \`User\` WHERE id = ${tutor.id} FOR UPDATE`;
       if (await scheduleConflict(tx, { tutorId: tutor.id }, sessions)) {
         throw new ConflictException("A session overlaps one of your lessons or another group course");
       }
@@ -124,6 +124,7 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
   async enroll(student: AuthenticatedUser, courseId: string) {
     await this.expireUnstarted();
     return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM \`User\` WHERE id = ${student.id} FOR UPDATE`;
       const course = await this.lockGroupCourse(tx, courseId);
       if (course.tutorId === student.id) throw new BadRequestException("Tutors cannot enrol in their own course");
       if (course.status !== "OPEN") throw new ConflictException(course.status === "STARTED" ? "This course is full or has already started" : "This course was cancelled");
@@ -222,7 +223,7 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
 
   /** Locks the course row for the rest of the transaction, so seat counts and status changes are serialised. */
   private async lockGroupCourse(tx: Tx, courseId: string) {
-    await tx.$queryRaw`SELECT id FROM "Course" WHERE id = ${courseId}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM \`Course\` WHERE id = ${courseId} FOR UPDATE`;
     const course = await tx.course.findUnique({ where: { id: courseId }, include: { sessions: { orderBy: { startsAt: "asc" } } } });
     if (!course || course.kind !== "GROUP") throw new NotFoundException("Group course not found");
     return course;

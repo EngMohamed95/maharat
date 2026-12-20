@@ -125,7 +125,7 @@ export class AdminService {
     const search = filter.search?.trim();
     const where: Prisma.UserWhereInput = {
       ...(search
-        ? { OR: [{ email: { contains: search, mode: "insensitive" } }, { displayName: { contains: search, mode: "insensitive" } }] }
+        ? { OR: [{ email: { contains: search } }, { displayName: { contains: search } }] }
         : {}),
       ...(filter.role ? { roles: { some: { role: { name: filter.role } } } } : {}),
       ...(filter.status ? { status: filter.status } : { status: { not: UserStatus.DELETED } }),
@@ -169,7 +169,7 @@ export class AdminService {
     const passwordHash = await hash(newPassword);
     return this.prisma.$transaction(async (tx) => {
       // Lock in a consistent order if two admins are changing each other's credentials.
-      await tx.$queryRaw`SELECT id FROM "User" WHERE id IN (${admin.id}::uuid, ${id}::uuid) ORDER BY id FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM \`User\` WHERE id IN (${admin.id}, ${id}) ORDER BY id FOR UPDATE`;
       const active = await tx.session.findFirst({
         where: {
           id: admin.sessionId, userId: admin.id, expiresAt: { gt: new Date() },
@@ -215,7 +215,7 @@ export class AdminService {
 
   async listBookings(filter: { page: number; pageSize: number; status?: BookingStatus; search?: string }) {
     const search = filter.search?.trim();
-    const party = search ? { OR: [{ displayName: { contains: search, mode: "insensitive" as const } }, { email: { contains: search, mode: "insensitive" as const } }] } : undefined;
+    const party = search ? { OR: [{ displayName: { contains: search } }, { email: { contains: search } }] } : undefined;
     const where: Prisma.BookingWhereInput = {
       ...(filter.status ? { status: filter.status } : {}),
       ...(party ? { OR: [{ student: party }, { tutor: party }] } : {}),

@@ -69,7 +69,7 @@ export class AuthService {
     await this.prisma.$transaction(async (tx) => {
       // Serialize sign-ins with password resets so an old password cannot create a late session.
       const [current] = await tx.$queryRaw<{ passwordHash: string; status: string }[]>`
-        SELECT "passwordHash", status FROM "User" WHERE id = ${user.id}::uuid FOR UPDATE
+        SELECT \`passwordHash\`, status FROM \`User\` WHERE id = ${user.id} FOR UPDATE
       `;
       if (!current || current.passwordHash !== user.passwordHash || current.status !== UserStatus.ACTIVE) {
         throw new UnauthorizedException("Please sign in again");

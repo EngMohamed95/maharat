@@ -1,79 +1,37 @@
-# Maharat
+﻿# رفع مهارات على Hostinger باستخدام MariaDB
 
-Maharat is the local foundation for an original Arabic/English one-to-one tutoring marketplace. It includes the workspace, bilingual landing page, secured NestJS API, normalized PostgreSQL/Prisma model with migrations, session authentication, booking with a development payment mock, and student, tutor and admin dashboards backed by live database data.
+النسخة دي مستقلة عن نسخة PostgreSQL. استخدم فرع hostinger مع ملف Maharat-MariaDB.sql الموجود في جذر المشروع. ملف SQL بيجهّز قاعدة جديدة بالأدوار واللغات فقط. لا يحتوي على حسابات أو حجوزات أو بيانات تجريبية. الدفع ما زال محاكاة.
 
-## Prerequisites
+## قاعدة البيانات
 
-- Node.js 22 LTS and npm 10+
-- Docker Desktop with Docker Compose, or PostgreSQL 17 available locally
+1. أنشئ قاعدة MySQL فارغة ومستخدمًا مخصصًا لها من hPanel. احتفظ بالاسم الكامل للقاعدة والمستخدم بما في ذلك بادئة الحساب.
+2. افتح القاعدة في phpMyAdmin ثم Import واختر Maharat-MariaDB.sql بترميز UTF-8. نفّذ الاستيراد مرة واحدة. تأكد من وجود 25 جدولًا و3 سجلات في Role و5 في Language.
+3. لو عايز تنقل بياناتك القديمة، اعمل نسخة احتياطية وخطط لترحيلها منفصلًا قبل فتح التسجيل العام. لا تستورد نسخة PostgreSQL مباشرة في phpMyAdmin.
 
-On Windows PowerShell systems that block `npm.ps1`, use `npm.cmd` in the commands below.
+## التطبيق
 
-## Start locally
+من Websites اختر Create site ثم Web App واختر الاستيراد من GitHub ثم المستودع EngMohamed95/maharat وفرع hostinger. جذر المشروع هو المجلد اللي فيه package.json وserver.js. اختَر Other لو متاح لتشغيل الخادم الموحّد.
 
-1. Copy `.env.example` to `.env` and to `apps/api/.env`. The checked-in values are local-only examples; do not reuse them outside development.
-2. Install packages: `npm.cmd install`.
-3. Start PostgreSQL with Docker: `npm.cmd run db:up`. If Docker is unavailable, use the workspace-local PostgreSQL 17 runtime: `npm.cmd run db:local` and keep that terminal open.
-4. Apply the migration: `npm.cmd run db:migrate`.
-5. Seed roles and reference languages: `npm.cmd run db:seed`.
-6. Start both apps: `npm.cmd run dev`.
+| الإعداد | القيمة |
+| --- | --- |
+| Node.js | 22.x |
+| Install | npm ci --include=dev |
+| Build | npm run build:host |
+| Entry file | server.js |
+| Start | npm start |
 
-For a fresh local machine without Docker, `npm.cmd run dev:all` starts the embedded PostgreSQL runtime and both applications together. The database files remain under the ignored `data/postgres` directory.
+اترك منفذ PORT للاستضافة ومجلد الإخراج فارغًا. اضبط متغيرات البيئة في لوحة الاستضافة قبل النشر.
 
-Local URLs:
-
-- Web: <http://localhost:3000>
-- Arabic layout: <http://localhost:3000/?lang=ar>
-- API health: <http://localhost:4000/api/health>
-- Swagger/OpenAPI: <http://localhost:4000/api/docs>
-- Login: <http://localhost:3000/login>
-- Create a real local booking: <http://localhost:3000/book>
-- Student dashboard: <http://localhost:3000/student>
-- Tutor dashboard: <http://localhost:3000/tutor>
-- Admin dashboard: <http://localhost:3000/admin>
-
-The API binds to `127.0.0.1`; PostgreSQL is also published to localhost only. Docker data persists in the named `maharat_postgres_data` volume. `docker compose down` stops services without deleting the volume.
-
-## Development commands
-
-```text
-npm.cmd run build
-npm.cmd run typecheck
-npm.cmd test
-npm.cmd run db:generate
-npm.cmd run db:migrate
-npm.cmd run db:seed
-npm.cmd run db:seed:fake   # 12 fake tutors with 2-3 courses each, 30 fake students and their bookings/reviews (@fake.maharat.local, password Demo123!); re-runnable
-npm.cmd run db:studio
-npm.cmd run test:workflow
+```
+NPM_CONFIG_INCLUDE=dev
+WEB_ORIGIN=https://example.com
+DATABASE_URL=mysql://USERNAME:PASSWORD@HOST:3306/DATABASE
 ```
 
-Prisma migrations live in `apps/api/prisma/migrations`. The initial SQL enables `btree_gist`, then enforces non-overlapping `PENDING_PAYMENT` and `CONFIRMED` bookings for both parties. Do not replace these constraints with frontend-only checks.
+استبدل العنوان بدومين الموقع الفعلي بدون شرطة في آخره. استخدم اسم المضيف المعروض لقاعدة البيانات في لوحة الاستضافة. استبدل USERNAME وPASSWORD وDATABASE بالقيم الفعلية، ورمّز الرموز الخاصة في كل قيمة بصيغة URL مثل %40 بدل @ في كلمة المرور. لا تضع كلمة السر في ملفات الرفع. لو الاتصال يتطلب TLS أضف ?ssl=true في نهاية الرابط.
 
-## Current scope and safety
+## بعد النشر
 
-No real payments, payouts, document uploads, video calls, mail, or hosting are configured. Payment capture is an explicitly labelled local development mock. The idempotent seed creates these development-only accounts, all with password `Demo123!`:
+افتح /api/health و/api/tutors ثم سجّل حسابًا واختبر الدخول عبر HTTPS. قائمة المدرّسين بتبدأ فارغة. لإنشاء أول مدير، سجّل حسابك وتأكد من معرّفه في User، ثم أضف صفًا في UserRole يربط userId بمعرّف دور ADMIN من Role. لا يوجد مدير افتراضي.
 
-- `student@maharat.local`
-- `student2@maharat.local` (authorization/concurrency testing)
-- `tutor@maharat.local`
-- `admin@maharat.local`
-- `applicant.ar@maharat.local` and `applicant.en@maharat.local` (tutor applicants waiting in the admin review queue)
-
-The seed creates each applicant’s application once and never resets an admin decision on re-seeding.
-
-Passwords are stored as Argon2id hashes. Demo users are not created when `NODE_ENV=production`. Sessions use opaque random HttpOnly cookies, mutating endpoints require a matching CSRF token, and backend role/ownership guards deny access by default.
-
-## Dashboard features
-
-- **Student:** upcoming and past lessons, learning hours, next lesson, and cancellation of lessons that have not started (full mock refund).
-- **Tutor:** today’s lessons, active students, monthly earnings after commission, profile-completeness checklist, and marking a lesson complete after it ends.
-- **Admin:** an overview plus dedicated pages:
-  - `/admin/applications`: approve or reject tutor applications; approval grants the Tutor role and lists the tutor publicly.
-  - `/admin/users`: search and filter accounts; suspend or reactivate non-admin accounts. Suspension revokes all sessions immediately and blocks sign-in.
-  - `/admin/bookings`: every booking with payment and commission, filters and search, plus cancel/refund and complete actions.
-  - `/admin/activity`: the paginated audit log (sign-ins, bookings, applications, account changes).
-
-`npm.cmd run test:workflow` exercises these flows against a running API (set `API_URL` to target a different port). It creates and removes its own applicant fixture and releases the booking slot it uses, so it can be re-run immediately.
-
-See [the architecture notes](docs/architecture.md) for service boundaries, booking concurrency rules and the ER diagram.
+حماية المواعيد من التداخل تعتمد على معاملات التطبيق وأقفال الصفوف. استخدم التطبيق لإنشاء الحجوزات. خذ نسخة احتياطية قبل أي تحديث. ملف SQL للتأسيس الأول فقط.

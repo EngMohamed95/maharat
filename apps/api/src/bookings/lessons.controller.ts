@@ -106,7 +106,7 @@ export class LessonsController {
       if(!b) throw new NotFoundException();
       const added=await tx.review.createMany({data:[{bookingId:id,tutorId:b.tutorId,authorId:user.id,rating:dto.rating,comment:dto.comment.trim()}],skipDuplicates:true});
       if(!added.count) throw new ConflictException();
-      await tx.$queryRaw`SELECT id FROM "TutorProfile" WHERE "userId" = ${b.tutorId}::uuid FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM \`TutorProfile\` WHERE \`userId\` = ${b.tutorId} FOR UPDATE`;
       const ratings=await tx.review.aggregate({where:{tutorId:b.tutorId,isVisible:true},_avg:{rating:true},_count:true});
       await tx.tutorProfile.update({where:{userId:b.tutorId},data:{averageRating:ratings._avg.rating,reviewCount:ratings._count}});
       return {ok:true};
