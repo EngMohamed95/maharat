@@ -50,8 +50,16 @@ export class CourseChatController {
   private async check(id:string,user:AuthenticatedUser) {
     const course=await this.db.course.findFirst({
       where:{id,kind:"GROUP",status:{in:["OPEN","STARTED"]},
-        OR:[{tutorId:user.id},{enrollments:{some:{studentId:user.id,status:"ACTIVE",refundedAt:null,paidAt:{lte:new Date()},priceMinor:{gt:0},
-          ...(process.env.NODE_ENV==="development"?{}:{NOT:{paymentReference:{startsWith:"mock"}}})}}}]},
+        OR:[
+          {tutorId:user.id},
+          {priceMinor:0,enrollments:{some:{
+            studentId:user.id,status:"ACTIVE",refundedAt:null,cancelledAt:null,priceMinor:0,
+          }}},
+          {priceMinor:{gt:0},enrollments:{some:{
+            studentId:user.id,status:"ACTIVE",refundedAt:null,cancelledAt:null,paidAt:{lte:new Date()},priceMinor:{gt:0},
+            ...(process.env.NODE_ENV==="development"?{}:{NOT:{paymentReference:{startsWith:"mock"}}}),
+          }}},
+        ]},
       select:{tutorId:true},
     });
     if(!course) throw new NotFoundException();

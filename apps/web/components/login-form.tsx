@@ -45,6 +45,10 @@ export function LoginForm() {
       const course = new URLSearchParams(location.search).get("course");
       const lesson = new URLSearchParams(location.search).get("lesson");
       sessionChanged();
+      if (course && !tutor && /^[a-f0-9-]{36}$/i.test(course) && roles.includes("STUDENT")) {
+        window.location.replace("/student/courses?course=" + encodeURIComponent(course));
+        return;
+      }
       window.location.replace(lesson && /^(?:[a-f0-9-]{36}|v1_[a-z0-9_-]{40,200})$/i.test(lesson) ? "/lessons/"+lesson+(new URLSearchParams(location.search).get("join")==="1"?"?join=1":"") : new URLSearchParams(location.search).get("next") === "groups" && roles.includes("STUDENT") ? "/student/groups" : tutor && roles.includes("STUDENT") ? "/student/book/" + encodeURIComponent(tutor) + (course ? "?course="+encodeURIComponent(course):"") + "#booking" : roles.includes("ADMIN") ? "/admin" : roles.includes("TUTOR") ? "/tutor" : "/student");
 
     } catch (reason) {

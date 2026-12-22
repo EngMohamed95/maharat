@@ -77,6 +77,9 @@ function Chat({path,me,side}:{path:string;me:string;side?:"student"|"tutor"}) {
 export function CourseChat({id}:{id:string}) {
   const {account}=useAccount();
   const [open,setOpen]=useState(false);
+  useEffect(()=>{
+    if (new URLSearchParams(window.location.search).get("course") === id) setOpen(true);
+  },[id]);
   if(!account) return null;
   return <div className="mt-4">
     <button aria-expanded={open} className="rounded-xl bg-ink px-5 py-3 font-bold text-white" onClick={()=>setOpen(!open)}>{open?"إغلاق الشات":"افتح شات الكورس"}</button>
