@@ -129,7 +129,9 @@ jobs:
                       yield from names(v)
               elif isinstance(obj,list):
                   for item in obj: yield from names(item)
-          missing = {"DATABASE_URL","WEB_ORIGIN","NPM_CONFIG_INCLUDE"} - set(names(data))
+          configured = set(names(data))
+          print("Account mail settings present" if {"SMTP_USER","SMTP_PASS"} <= configured else "::warning::Account mail settings missing on Hostinger")
+          missing = {"DATABASE_URL","WEB_ORIGIN","NPM_CONFIG_INCLUDE"} - configured
           if missing: sys.exit("Set in Hostinger first: "+", ".join(sorted(missing)))'
           args=(up . --domain "$DOMAIN" --type nodejs --app-type other --root-directory . --output-directory=- --entry-file server.js --build-script build:host --node-version 22 --package-manager npm --message "Maharat ${GITHUB_SHA:0:12}")
           hostinger "${args[@]}" --dry-run --format json >/dev/null

@@ -48,22 +48,22 @@ export class CourseChatController {
   constructor(private db:PrismaService, private rooms:ChatRooms) {}
 
   private async check(id:string,user:AuthenticatedUser) {
-    const course=await this.db.course.findFirst({
-      where:{id,kind:"GROUP",status:{in:["OPEN","STARTED"]},
-        OR:[
-          {tutorId:user.id},
-          {priceMinor:0,enrollments:{some:{
-            studentId:user.id,status:"ACTIVE",refundedAt:null,cancelledAt:null,priceMinor:0,
-          }}},
-          {priceMinor:{gt:0},enrollments:{some:{
-            studentId:user.id,status:"ACTIVE",refundedAt:null,cancelledAt:null,paidAt:{lte:new Date()},priceMinor:{gt:0},
-            ...(process.env.NODE_ENV==="development"?{}:{NOT:{paymentReference:{startsWith:"mock"}}}),
-          }}},
-        ]},
-      select:{tutorId:true},
+    const course=await this.db.course.findUnique({
+      where:{id},
+      select:{kind:true,status:true,tutorId:true,priceMinor:true,enrollments:{
+        where:{studentId:user.id},
+        select:{status:true,refundedAt:true,cancelledAt:true,priceMinor:true,paidAt:true,paymentReference:true},
+      }},
     });
-    if(!course) throw new NotFoundException();
-    return course.tutorId===user.id;
+    if(!course || course.kind!=="GROUP" || !["OPEN","STARTED"].includes(course.status)) throw new NotFoundException();
+    if(course.tutorId===user.id) return true;
+    const seat=course.enrollments[0];
+    if(!seat || seat.status!=="ACTIVE" || seat.refundedAt || seat.cancelledAt) throw new NotFoundException();
+    const free=course.priceMinor===0 && seat.priceMinor===0;
+    const paid=course.priceMinor!==null && course.priceMinor>0 && seat.priceMinor===course.priceMinor &&
+      seat.paidAt.getTime()<=Date.now() && (process.env.NODE_ENV==="development" || !/^mock/i.test(seat.paymentReference));
+    if(!free && !paid) throw new NotFoundException();
+    return false;
   }
 
   @Get()
