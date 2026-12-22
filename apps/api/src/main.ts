@@ -8,7 +8,7 @@ import { AppModule } from "./app.module";
 import { AllExceptionsFilter } from "./common/all-exceptions.filter";
 
 export async function createApi() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { abortOnError: false });
   const config = app.get(ConfigService);
 
   app.setGlobalPrefix("api");

@@ -51,7 +51,7 @@ jobs:
           trap 'kill "$pid" || true' EXIT
           curl -fsS --retry 15 --retry-connrefused --retry-delay 2 "$WEB_ORIGIN/api/health" | grep -q maharat-api
           curl -fsS "$WEB_ORIGIN/api/tutors" | node -e "JSON.parse(require('fs').readFileSync(0,'utf8'))"
-          curl -fsS "$WEB_ORIGIN/" -o "$RUNNER_TEMP/home.html"
+          curl -fsS --retry 15 --retry-delay 2 "$WEB_ORIGIN/" -o "$RUNNER_TEMP/home.html"
           grep -q '/_next/' "$RUNNER_TEMP/home.html"
 
   publish:
@@ -105,7 +105,7 @@ jobs:
         run: |
           if [ -z "$TOKEN" ]; then
             echo "::warning::No HOSTINGER_API_TOKEN. Verified source only. Add the Actions secret and re-run this workflow."
-            echo "### Hostinger upload pending — add HOSTINGER_API_TOKEN, then re-run all jobs." >> "$GITHUB_STEP_SUMMARY"
+            echo "### Hostinger upload pending â€” add HOSTINGER_API_TOKEN, then re-run all jobs." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
