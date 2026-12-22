@@ -1,5 +1,6 @@
 "use client";
 
+import { MobileMenu } from "./mobile-menu";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -79,7 +80,7 @@ export function DashboardShell({
   }
 
   return (
-    <main dir="rtl" className="min-h-screen bg-[#f6f7f9] text-ink">
+    <main dir="rtl" className="dashboard-page min-h-screen bg-[#f6f7f9] text-ink">
       <div className="mx-auto flex min-h-screen max-w-[1600px]">
         <aside className="hidden w-72 shrink-0 border-l border-ink/10 bg-white p-6 lg:flex lg:flex-col">
           <Link href="/" className="text-2xl font-black tracking-tight text-ink">
@@ -113,13 +114,13 @@ export function DashboardShell({
         </aside>
 
         <section className="min-w-0 flex-1">
-          <header className="flex items-center justify-between border-b border-ink/10 bg-white px-5 py-4 sm:px-8">
-            <Link href="/" className="font-black lg:invisible">MAHARAT<span className="text-coral">.</span></Link>
+          <header className="flex items-center justify-between border-b border-ink/10 bg-white px-3 py-2 gap-2 sm:px-8 lg:py-4"><MobileMenu items={links} title={"لوحة "+config.label}/>
+            <Link href="/" dir="ltr" className="ml-auto font-black lg:invisible">MAHARAT<span className="text-coral">.</span></Link>
             {user ? (
               <div className="flex items-center gap-3">
-                <button onClick={logout} disabled={signingOut} className="rounded-full border border-ink/10 px-3 py-1.5 text-xs font-bold lg:hidden">خروج</button>
-                <div className="text-left">
-                  <p className="max-w-28 truncate text-sm font-black sm:max-w-60">{user.displayName}</p>
+                <button onClick={logout} disabled={signingOut} className="rounded-full border border-ink/10 min-h-11 px-3 py-1.5 text-xs font-bold lg:hidden">خروج</button>
+                <div className="hidden text-left min-[410px]:block">
+                  <p className="max-w-20 truncate text-sm font-black sm:max-w-60">{user.displayName}</p>
                   <p className="text-xs text-ink/45">حساب {config.label}</p>
                 </div>
                 <Link href="/account" aria-label="الملف الشخصي والأمان"><Avatar user={account ?? user}/></Link>
@@ -127,16 +128,18 @@ export function DashboardShell({
             ) : null}
           </header>
 
-          <div className="px-5 py-7 sm:px-8 sm:py-9">
+          <div className="px-3 py-5 sm:px-8 sm:py-9">
             <div className="mb-7">
               <p className="mb-2 text-sm font-bold text-teal">لوحة {config.label}</p>
               <h1 className="text-3xl font-black tracking-tight sm:text-4xl">{title}</h1>
               <p className="mt-2 text-sm leading-6 text-ink/55">{subtitle}</p>
             </div>
-            <nav className="-mt-3 mb-6 flex gap-2 overflow-x-auto pb-2 lg:hidden" aria-label={`قائمة ${config.label} المختصرة`}>
-              {links.map((item) => (
-                <Link key={item.href} href={item.href} className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-bold shadow-sm ${item.href === pathname ? "bg-ink text-white" : "bg-white"}`}>{item.label}</Link>
-              ))}
+            <nav aria-label="اختصارات اللوحة" className="-mt-3 mb-5 grid grid-cols-3 gap-1 rounded-2xl border border-ink/5 bg-white p-1 shadow-sm lg:hidden">
+              {config.links.slice(0,3).map((item,index)=>{
+                const active=pathname===item.href || (index>0 && pathname.startsWith(item.href+"/"));
+                const label=role==="admin"?["الرئيسية","الطلبات","المستخدمون"][index]:["الرئيسية","مواعيدي","كورساتي"][index];
+                return <Link key={item.href} href={item.href} aria-current={active?"page":undefined} className="grid min-h-11 place-items-center rounded-xl text-sm font-bold aria-[current=page]:bg-ink aria-[current=page]:text-white">{label}</Link>;
+              })}
             </nav>
             {children}
           </div>
@@ -149,7 +152,7 @@ export function DashboardShell({
 export function StatCard({ label, value, detail, tone = "white" }: { label: string; value: string; detail: string; tone?: "white" | "dark" | "coral" }) {
   const styles = tone === "dark" ? "bg-ink text-white" : tone === "coral" ? "bg-coral text-white" : "bg-white text-ink";
   return (
-    <article className={`rounded-3xl p-6 shadow-sm ${styles}`}>
+    <article className={`min-w-0 break-words rounded-3xl p-4 shadow-sm sm:p-6 ${styles}`}>
       <p className={`text-sm font-bold ${tone === "white" ? "text-ink/45" : "text-white/65"}`}>{label}</p>
       <p className="mt-3 text-3xl font-black">{value}</p>
       <p className={`mt-2 text-xs ${tone === "white" ? "text-ink/45" : "text-white/65"}`}>{detail}</p>
@@ -159,8 +162,8 @@ export function StatCard({ label, value, detail, tone = "white" }: { label: stri
 
 export function Panel({ id, title, hint, action, children }: { id?: string; title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section id={id} className="scroll-mt-6 rounded-3xl bg-white p-5 shadow-sm sm:p-6">
-      <div className="mb-5 flex items-center justify-between gap-3">
+    <section id={id} className="min-w-0 scroll-mt-6 rounded-3xl bg-white p-4 shadow-sm sm:p-6">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-black">{title}</h2>
         <div className="flex items-center gap-3">
           {hint ? <span className="text-xs font-bold text-teal">{hint}</span> : null}

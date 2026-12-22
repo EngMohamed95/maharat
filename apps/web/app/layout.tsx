@@ -1,3 +1,4 @@
+import { LessonReminder } from "../components/lesson-reminder";
 import { AccountProvider } from "../components/account";
 import type { Metadata } from "next";
 import "@fontsource/cairo/400.css";
@@ -14,7 +15,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="ar" dir="rtl">
-      <body><AccountProvider>{children}</AccountProvider></body>
+      <body><AccountProvider>{children}<LessonReminder /></AccountProvider></body>
     </html>
   );
 }

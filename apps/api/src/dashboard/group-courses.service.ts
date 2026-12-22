@@ -91,7 +91,8 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
     for (const [index, s] of sessions.entries()) {
       const minutes = (s.endsAt.getTime() - s.startsAt.getTime()) / 60_000;
       if (!Number.isInteger(minutes) || minutes < 30 || minutes > 240) throw new BadRequestException("Each session must last 30 to 240 whole minutes");
-      if (s.startsAt.getTime() <= now + 60 * 60_000) throw new BadRequestException("Sessions must start at least one hour from now");
+      if (s.startsAt.getTime() <= now) throw new BadRequestException("Sessions must start in the future");
+      if (process.env.NODE_ENV !== "development" && s.startsAt.getTime() <= now + 60 * 60_000) throw new BadRequestException("Sessions must start at least one hour from now");
       if (index && sessions[index - 1].endsAt > s.startsAt) throw new BadRequestException("Sessions must not overlap");
     }
     const profile = await this.db.tutorProfile.findUnique({ where: { userId: tutor.id }, select: { status: true, currency: true } });

@@ -70,8 +70,8 @@ export function Courses({teaching=false,version}:{teaching?:boolean;version?:obj
   }
 
   return <div><Panel title={teaching?"كورساتي وطلابي":"الكورسات المشترك فيها"}
-    action={teaching?<button onClick={()=>{setCreating(creating?false:"GROUP");setError("");}} disabled={saving} className="rounded-full bg-teal px-4 py-2 text-sm font-bold text-white">{creating?"إلغاء":"＋ إضافة كورس"}</button>:<Link href="/student/groups" className="text-sm font-bold text-teal">الكورسات الجماعية ←</Link>}>
-    {creating && <div className="mb-5 rounded-2xl bg-sand p-5">
+    action={teaching?<button onClick={()=>{setCreating(creating?false:"GROUP");setError("");}} disabled={saving} className="min-h-11 rounded-full bg-teal px-4 py-2 text-sm font-bold text-white">{creating?"إلغاء":"＋ إضافة كورس"}</button>:<Link href="/student/groups" className="text-sm font-bold text-teal">الكورسات الجماعية ←</Link>}>
+    {creating && <div className="mb-5 rounded-2xl bg-sand p-3 sm:p-5">
       <div role="radiogroup" aria-label="نوع الكورس" className="mb-5 grid gap-2 sm:grid-cols-2">
         {([["GROUP","كورس جماعي","مجموعة بعدد وسعر ومواعيد تحددها، ويبدأ لما العدد يكتمل."],["PRIVATE","دروس فردية","الطالب يحجز درس لوحده في مواعيدك المتاحة بسعر ساعتك."]] as const).map(([kind,label,hint])=>
           <button type="button" role="radio" aria-checked={creating===kind} key={kind} onClick={()=>{setCreating(kind);setError("");}}

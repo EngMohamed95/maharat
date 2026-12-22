@@ -9,7 +9,7 @@ import { DashboardShell } from "./dashboard-shell";
 
 type Person = {id:string;displayName:string};
 type Details = {
-  id:string; startsAt:string; endsAt:string; status:string; now:number; side:"student"|"tutor";
+  token:string|null; canEnter:boolean; id:string; startsAt:string; endsAt:string; status:string; now:number; side:"student"|"tutor";
   course:{id:string;title:string}|null;
   student:Person; tutor:Person; currency:string; priceMinor:number; payments:{status:string}[];
   review:{rating:number;comment:string}|null; lessonSession:{tutorNotes:string|null}|null;
@@ -20,7 +20,7 @@ const labels:Record<string,string>={CANCELLED:"الحجز ملغي",EXPIRED:"ا�
 
 function calendar(b:Details) {
   const stamp=(date:string)=>new Date(date).toISOString().replace(/[-:]/g,"").split(".")[0]+"Z";
-  const url=location.origin+"/lessons/"+b.id;
+  const url=location.origin+"/lessons/"+b.token+"?join=1";
   const lines=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Maharat//Lessons//AR","BEGIN:VEVENT",
     "UID:"+b.id+"@maharat","DTSTAMP:"+stamp(new Date().toISOString()),"DTSTART:"+stamp(b.startsAt),
     "DTEND:"+stamp(b.endsAt),"SUMMARY:درس فردي على مهارات","URL:"+url,"DESCRIPTION:"+url,
@@ -40,12 +40,13 @@ function clock(ms:number) {
   return <>{days>0 && <span className="text-xl">{days} يوم </span>}<bdi dir="ltr">{text}</bdi></>;
 }
 
-export function Lesson({id,confirmed}:{id:string;confirmed:boolean}) {
+export function Lesson({id,confirmed,join}:{id:string;confirmed:boolean;join:boolean}) {
   const {account}=useAccount();
   const [b,setBooking]=useState<Details>();
   const [offset,setOffset]=useState(0);
   const [now,setNow]=useState(0);
-  const [room,setRoom]=useState(false);
+  const [room,setRoom]=useState<boolean | null>(join && id.startsWith("v1_") ? null : false);
+  const [copy,setCopy]=useState("");
   const [error,setError]=useState("");
   const [message,setMessage]=useState("");
   const [busy,setBusy]=useState(false);
@@ -53,7 +54,8 @@ export function Lesson({id,confirmed}:{id:string;confirmed:boolean}) {
   const load=useCallback(async()=>{
     try {
       const data=await apiGet<Details>(path);
-      setOffset(data.now-Date.now()); setNow(data.now); setBooking(data); setError("");
+      setRoom(current=>data.canEnter && (current ?? true));
+      setOffset(data.now-Date.now()); setNow(data.now); setBooking(old=>old?.token && data.token && old.endsAt===data.endsAt ? {...data,token:old.token} : data); setError("");
     } catch(e) {
       setRoom(false);
       setError(e instanceof ApiError && [401,403,404].includes(e.status) ? "الدرس غير متاح لهذا الحساب. سجّل الدخول بالحساب المرتبط بالحجز." : "تعذّر تحميل الدرس. تحقّق من الاتصال.");
@@ -74,8 +76,8 @@ export function Lesson({id,confirmed}:{id:string;confirmed:boolean}) {
     if(type==="cancel" && !confirm("إلغاء الدرس واسترداد المبلغ التجريبي بالكامل؟")) return;
     setBusy(true);setMessage("");
     try {
-      if(type==="cancel"||type==="complete") await apiMutate("/bookings/"+id+"/"+type,"PATCH");
-      else await apiMutate(path+"/"+type,"POST",body);
+      if(type==="cancel"||type==="complete") await apiMutate("/bookings/"+b!.id+"/"+type,"PATCH");
+      else await apiMutate("/lessons/"+b!.id+"/"+type,"POST",body);
       setMessage({cancel:"تم إلغاء الحجز.",complete:"تم تسجيل إتمام الدرس.",review:"شكرًا لتقييمك.",notes:"تم حفظ الملاحظات ومشاركتها مع الطالب."}[type]);
     } catch {setMessage("تعذّر تنفيذ الطلب. راجع حالة الدرس وحاول مجددًا.");}
     finally {await load();setBusy(false);}
@@ -92,7 +94,7 @@ export function Lesson({id,confirmed}:{id:string;confirmed:boolean}) {
 
   const start=Date.parse(b.startsAt), end=Date.parse(b.endsAt);
   const active=b.status==="CONFIRMED", ended=now>=end, early=now<start;
-  const open=active && now>=start-600000 && !ended;
+  const open=!!b.token && active && now>=start-600000 && !ended;
   const student=b.side==="student";
   const other=student?b.tutor:b.student;
   const payment=b.payments.some(p=>p.status==="REFUNDED")?"مسترد":b.payments.some(p=>p.status==="CAPTURED")?"مدفوع":"غير مدفوع";
@@ -105,12 +107,12 @@ export function Lesson({id,confirmed}:{id:string;confirmed:boolean}) {
     else void action("notes",{notes:fields.get("notes")});
   };
 
-  if(room && open) return <Classroom id={id} name={other.displayName} remaining={clock(early?start-now:end-now)} early={early} onLeave={()=>{setRoom(false);void load();}}/>;
+  if(room && open && b.token) return <Classroom title={b.course?.title ?? "درس فردي"} id={b.token} name={other.displayName} remaining={clock(early?start-now:end-now)} early={early} onLeave={()=>{setRoom(false);void load();}}/>;
 
   return <DashboardShell role={role} title="تفاصيل الدرس" subtitle={(b.course?.title ?? "درس فردي")+" مع "+other.displayName} user={account}>
     <div className="grid items-start gap-6 xl:grid-cols-[1.2fr_1fr]">
       <section className={card}>
-        <p className="font-bold text-teal">{b.course?.title ?? "درس فردي"} · <bdi>#{id.slice(0,8)}</bdi></p>
+        <p className="font-bold text-teal">{b.course?.title ?? "درس فردي"} · <bdi>#{b.id.slice(0,8)}</bdi></p>
         <h2 className="mt-3 text-3xl font-black">{heading}</h2>
         <p className="mt-6 break-words rounded-2xl bg-sand p-5 text-xl font-bold">{student?"المعلّم":"الطالب"} · {other.displayName}</p>
         <dl className="my-5 divide-y divide-ink/10">
@@ -118,7 +120,7 @@ export function Lesson({id,confirmed}:{id:string;confirmed:boolean}) {
             <div key={label} className="flex flex-wrap justify-between gap-2 py-4"><dt>{label}</dt><dd className="font-bold">{value}</dd></div>)}
         </dl>
         {active && early && <div className="flex flex-wrap justify-between gap-3 text-sm font-bold">
-          <button onClick={()=>calendar(b)} className="text-teal">＋ إضافة للتقويم مع تذكيرات</button>
+          {b.token && <button onClick={()=>calendar(b)} className="text-teal">＋ إضافة للتقويم مع تذكيرات</button>}
           <button disabled={busy} onClick={()=>action("cancel")} className="text-rose-700">إلغاء الحجز</button>
         </div>}
         {student && <Link href={"/student/book/"+b.tutor.id+(b.course?"?course="+b.course.id:"")+"#booking"} className="mt-6 block font-bold text-teal">احجز درسًا آخر مع نفس المعلّم ←</Link>}
@@ -128,7 +130,13 @@ export function Lesson({id,confirmed}:{id:string;confirmed:boolean}) {
           <p className="text-sm font-bold">{early?"باقي على بداية الدرس":"الوقت المتبقي في الدرس"}</p>
           <div role="timer" className="my-5 text-4xl font-black tabular-nums">{clock(early?start-now:end-now)}</div>
           <button disabled={!open} onClick={()=>setRoom(true)} className="w-full rounded-2xl bg-coral p-4 font-black text-ink disabled:bg-white/15 disabled:text-white">دخول الفصل</button>
-          <p className="mt-4 text-sm leading-7 text-white/80">{open?"الفصل مفتوح الآن. الكاميرا والميكروفون مغلقان عند الدخول.":"يفتح الفصل قبل الموعد بعشر دقائق."}</p>
+          {b.token && <button className="mt-4 rounded-xl border border-white/30 px-5 py-2 font-bold" onClick={async()=>{
+            const url=location.origin+"/lessons/"+b.token+"?join=1";
+            try { await navigator.clipboard.writeText(url); setCopy("تم نسخ رابط الفصل"); }
+            catch { setCopy(url); }
+          }}>نسخ رابطك الشخصي</button>}
+          <p role="status" className="break-all text-sm select-all">{copy}</p>
+          <p className="mt-4 text-sm leading-7 text-white/80">{!b.token?"الدخول غير متاح. يلزم تأكيد الدفع وتفعيل رابط الحصة.":open?"الفصل مفتوح الآن. الكاميرا والميكروفون مغلقان عند الدخول.":"يفتح الفصل قبل الموعد بعشر دقائق."}</p>
         </div>}
         {active && ended && <div className={card}>{student?"في انتظار تأكيد المعلّم لإتمام الدرس قبل التقييم.":<button className={button} disabled={busy} onClick={()=>action("complete")}>تأكيد إتمام الدرس</button>}</div>}
         {b.status==="COMPLETED" && <section className={card}>

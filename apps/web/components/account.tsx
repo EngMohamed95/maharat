@@ -58,7 +58,7 @@ export function AccountProvider({children}:{children:ReactNode}) {
     {privatePage && !account ? <main className="mx-auto mt-20 max-w-md space-y-5 rounded-3xl bg-white p-8 text-center shadow-card">
       {failed ? <button onClick={refresh}>تعذّر الاتصال. حاول مجددًا</button> : account===undefined ? "جارٍ تحميل الحساب…" :
         <><p className="font-bold">سجّل الدخول لعرض هذه الصفحة.</p>
-        <Link className="block rounded-xl bg-ink p-3 text-white" href={pathname.startsWith("/lessons/")?"/login?lesson="+encodeURIComponent(pathname.split("/")[2]):"/login"}>تسجيل الدخول</Link>
+        <Link className="block rounded-xl bg-ink p-3 text-white" href={pathname.startsWith("/lessons/")?"/login?lesson="+encodeURIComponent(pathname.split("/")[2])+(new URLSearchParams(window.location.search).get("join")==="1"?"&join=1":""):"/login"}>تسجيل الدخول</Link>
         <Link href="/" className="block text-teal">الرئيسية</Link></>}
     </main> : <Identity key={privatePage ? account?.id : "public"}>{children}</Identity>}
   </Context.Provider>;
@@ -91,8 +91,8 @@ export function AccountMenu(){
   if(failed) return <button className="text-sm" onClick={refresh}>إعادة تحميل الحساب</button>;
   if(account===undefined) return <span className="h-10 w-28 animate-pulse rounded-full bg-ink/5"/>;
   if(!account) return <div className="flex items-center gap-2">
-    <Link href="/login" className="rounded-full px-1 py-2 text-xs font-black sm:px-4 sm:text-sm">تسجيل الدخول</Link>
-    <Link href="/register" className="rounded-full bg-ink px-3 py-2 text-xs font-black text-white sm:px-5 sm:text-sm">سجّل الآن</Link>
+    <Link href="/login" className="inline-flex min-h-11 items-center rounded-full px-1 py-2 text-xs font-black sm:px-4 sm:text-sm">تسجيل الدخول</Link>
+    <Link href="/register" className="inline-flex min-h-11 items-center rounded-full bg-ink px-3 py-2 text-xs font-black text-white sm:px-5 sm:text-sm">سجّل الآن</Link>
   </div>;
   async function logout(){
     try {await apiMutate("/auth/logout","POST");}
@@ -102,7 +102,7 @@ export function AccountMenu(){
   const link="block rounded-xl px-4 py-3 hover:bg-sand";
   return <div className="relative" ref={ref}>
     <button aria-expanded={open} onClick={()=>setOpen(!open)} className="flex items-center gap-2 rounded-full border border-ink/10 bg-white p-1 pe-3 text-sm font-black">
-      <Avatar user={account}/><span className="max-w-24 truncate sm:max-w-40">{account.displayName}</span><span aria-hidden>⌄</span>
+      <Avatar user={account}/><span className="max-w-16 truncate sm:max-w-40">{account.displayName}</span><span aria-hidden>⌄</span>
     </button>
     {open && <nav aria-label="حسابي" onClick={()=>setOpen(false)} className="absolute left-0 top-full z-50 mt-2 w-60 rounded-2xl border border-ink/10 bg-white p-2 text-right text-sm font-bold shadow-card">
       {account.roles.includes("STUDENT") && <Link className={link} href="/student">دروسي ومواعيدي</Link>}

@@ -1,5 +1,6 @@
 "use client";
 
+import { CourseChat } from "./course-chat";
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { apiGet, apiMutate, ApiError, formatDateTime, formatMoney } from "../lib/api";
@@ -27,6 +28,7 @@ const field = "mt-2 block w-full rounded-xl border border-ink/15 bg-white p-3 fo
 /** The API speaks English; show its known messages in Arabic. */
 const messages: Record<string, string> = {
   "Each session must last 30 to 240 whole minutes": "مدة كل حصة لازم تكون من 30 إلى 240 دقيقة.",
+  "Sessions must start in the future": "اختار ميعاد بعد الوقت الحالي لكل حصة.",
   "Sessions must start at least one hour from now": "كل الحصص لازم تبدأ بعد ساعة على الأقل من الآن.",
   "Sessions must not overlap": "فيه حصص متداخلة مع بعضها. راجع المواعيد.",
   "Only approved tutors can publish group courses": "لازم يتم اعتماد ملفك كمعلّم قبل نشر كورس جماعي.",
@@ -110,7 +112,8 @@ export function GroupCourseForm({ onCreated }: { onCreated: () => void }) {
     const capacity = Number(data.get("capacity"));
     const parsed = sessions.map((s) => ({ start: new Date(s.at), minutes: s.minutes }));
     if (parsed.some((s) => Number.isNaN(s.start.getTime()))) return setError("حدّد تاريخ ووقت كل حصة.");
-    if (parsed.some((s) => s.start.getTime() <= Date.now() + 60 * 60_000)) return setError("كل الحصص لازم تبدأ بعد ساعة على الأقل من الآن.");
+    if (parsed.some((s) => s.start.getTime() <= Date.now())) return setError("اختار ميعاد بعد الوقت الحالي لكل حصة.");
+    if (process.env.NODE_ENV !== "development" && parsed.some((s) => s.start.getTime() <= Date.now() + 60 * 60_000)) return setError("كل الحصص لازم تبدأ بعد ساعة على الأقل من الآن.");
     parsed.sort((a, b) => a.start.getTime() - b.start.getTime());
     for (let i = 1; i < parsed.length; i++) {
       if (parsed[i - 1].start.getTime() + parsed[i - 1].minutes * 60_000 > parsed[i].start.getTime()) return setError("فيه حصص متداخلة مع بعضها. راجع المواعيد.");
@@ -140,9 +143,9 @@ export function GroupCourseForm({ onCreated }: { onCreated: () => void }) {
       <label>عدد الطلاب في المجموعة<input className={field} name="capacity" type="number" min={2} max={100} step={1} defaultValue={5} required /></label>
       <label>سعر الكورس للطالب ({currency ?? "…"})<input className={field} name="price" type="number" min={0} max={100000} step="0.01" defaultValue={50} required dir="ltr" /></label>
     </div>
-    <fieldset className="grid gap-2">
+    <fieldset className="grid min-w-0 gap-2">
       <legend className="mb-2">مواعيد الحصص <span className="font-normal text-ink/55">(بتوقيت جهازك)</span></legend>
-      {sessions.map((s, i) => <div key={s.key} className="flex flex-wrap items-center gap-2 rounded-xl bg-white p-2">
+      {sessions.map((s, i) => <div key={s.key} className="session-fields flex flex-wrap items-center gap-2 rounded-xl bg-white p-2">
         <span className="w-14 text-ink/50">حصة {i + 1}</span>
         <input aria-label={`موعد الحصة ${i + 1}`} type="datetime-local" required value={s.at} onChange={(e) => update(s.key, { at: e.target.value })} className="min-w-0 flex-1 rounded-lg border border-ink/15 p-2 font-normal" />
         <select aria-label={`مدة الحصة ${i + 1}`} value={s.minutes} onChange={(e) => update(s.key, { minutes: Number(e.target.value) })} className="rounded-lg border border-ink/15 p-2 font-normal">
@@ -193,6 +196,7 @@ export function TeachingGroupCard({ course, onChange }: { course: TeachingGroupC
         <span className="ms-auto text-xs text-ink/50">اشترك {formatDateTime(e.createdAt)}</span>
       </li>)}</ul> : <p className="text-sm text-ink/60">{course.status === "CANCELLED" ? "تم رد المبلغ لكل الطلاب." : "لا يوجد طلاب مشتركين حتى الآن."}</p>}
     </div>
+    {course.status !== "CANCELLED" && <CourseChat id={course.id} />}
     {beforeFirst && course.status !== "CANCELLED" && <div className="mt-4 flex flex-wrap gap-2">
       {course.status === "OPEN" && <button disabled={busy || !taken} onClick={() => act("start")} className="rounded-xl bg-teal px-4 py-2 text-sm font-bold text-white disabled:opacity-40">ابدأ بالعدد الحالي</button>}
       <button disabled={busy} onClick={() => act("cancel")} className="rounded-xl border border-rose-300 px-4 py-2 text-sm font-bold text-rose-700">إلغاء الكورس ورد المبالغ</button>
@@ -230,6 +234,7 @@ export function LearningGroupCard({ course, onChange }: { course: LearningGroupC
     </p>}
     {course.status === "CANCELLED" && course.cancellationReason && <p className="mt-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">سبب الإلغاء: {course.cancellationReason}</p>}
     <SessionList sessions={course.sessions} />
+    {course.status !== "CANCELLED" && seat?.status === "ACTIVE" && <CourseChat id={course.id} />}
     {course.status === "OPEN" && !withdrawn && <button disabled={busy} onClick={withdraw} className="mt-3 rounded-xl border border-rose-300 px-4 py-2 text-sm font-bold text-rose-700">انسحاب واسترداد المبلغ</button>}
     {error && <p role="alert" className="mt-2 text-sm font-bold text-rose-700">{error}</p>}
   </article>;
@@ -316,11 +321,11 @@ export function OpenGroupCourses({ mode, initial }: { mode: "public" | "student"
   </div></>;
 }
 
-/** Home page section; hidden when no course is open. */
+/** Keep the navigation target available while the courses load. */
 export function GroupCoursesSection() {
-  const [rows, setRows] = useState<OpenGroupCourse[]>([]);
-  useEffect(() => { apiGet<OpenGroupCourse[]>("/courses/group").then(setRows).catch(() => setRows([])); }, []);
-  if (!rows.length) return null;
+  const [rows, setRows] = useState<OpenGroupCourse[] | null>();
+  useEffect(() => { apiGet<OpenGroupCourse[]>("/courses/group").then(setRows).catch(() => setRows(null)); }, []);
+  if (!rows?.length) return <section id="groups" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-8 sm:px-8"><h2 className="text-2xl font-black">الكورسات الجماعية</h2><p className="mt-2 text-ink/70">{rows===undefined?"جارٍ تحميل الكورسات…":rows===null?"تعذّر تحميل الكورسات. حاول مرة أخرى.":"لا توجد مجموعات متاحة للاشتراك حاليًا."}</p></section>;
   return <section id="groups" className="scroll-mt-20 bg-sand py-20">
     <div className="mx-auto max-w-6xl px-5 sm:px-8">
       <p className="text-sm font-black text-coral">تعلّم مع مجموعة</p>

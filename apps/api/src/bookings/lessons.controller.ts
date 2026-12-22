@@ -4,6 +4,9 @@ import { CurrentUser, Roles } from "../auth/auth.decorators";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { PrismaService } from "../prisma/prisma.service";
 
+import { paid, paymentFields, issueLink, readLink } from "./lesson-access";
+import { isUUID } from "class-validator";
+
 type Side = "student" | "tutor";
 type Peer = { key: string; seen: number; signal?: { to: string; sdp: string } };
 type Room = Partial<Record<Side, Peer>>;
@@ -31,37 +34,63 @@ export class LessonsController {
   // One local API process. SDP is short-lived and never written to the database.
   private readonly rooms = new Map<string,Room>();
 
+  @Get("reminders")
+  async reminders(@CurrentUser() user: AuthenticatedUser) {
+    const now = Date.now();
+    const bookings = await this.db.booking.findMany({
+      where: {
+        OR: [{studentId:user.id}, {tutorId:user.id}],
+        status: "CONFIRMED", startsAt: {lte:new Date(now + 60000)}, endsAt: {gt:new Date(now)},
+      },
+      select: {
+        ...paymentFields, id:true, startsAt:true, endsAt:true, studentId:true,
+        course:{select:{title:true}},
+        student:{select:{displayName:true}}, tutor:{select:{displayName:true}},
+      },
+      orderBy:{startsAt:"asc"},
+    });
+    return {now, lessons:bookings.filter(paid).map(b => ({
+      token:issueLink(b.id,user.id,b.endsAt),
+      id:b.id, start:+b.startsAt, end:+b.endsAt, title:b.course?.title ?? "درس فردي",
+      name:(b.studentId === user.id ? b.tutor : b.student).displayName,
+    })).filter(b=>b.token)};
+  }
+
   @Get(":id")
-  async details(@CurrentUser() user: AuthenticatedUser, @Param("id",ParseUUIDPipe) id:string) {
+  async details(@CurrentUser() user: AuthenticatedUser, @Param("id") value:string) {
+    const id=isUUID(value)?value:readLink(value,user.id);
     const booking = await this.db.booking.findFirst({
       where: { id, OR:[{studentId:user.id},{tutorId:user.id}] },
       select: {
-        id:true, status:true, startsAt:true, endsAt:true, priceMinor:true, currency:true,
+        id:true, status:true, startsAt:true, endsAt:true, ...paymentFields,
         course:{select:{id:true,title:true}},
         student:{select:{id:true,displayName:true}}, tutor:{select:{id:true,displayName:true}},
-        payments:{select:{status:true}}, lessonSession:{select:{tutorNotes:true}},
+        lessonSession:{select:{tutorNotes:true}},
         review:{select:{rating:true,comment:true}},
       },
     });
     if(!booking) throw new NotFoundException();
     const now = Date.now();
-    return {...booking, side:booking.student.id===user.id?"student":"tutor", now, canEnter:canEnter(booking,now)};
+    const token=paid(booking) && booking.status==="CONFIRMED" && +booking.endsAt>now
+      ? (id===value?issueLink(id,user.id,booking.endsAt):value) : null;
+    return {...booking, payments:booking.payments.map(({status})=>({status})),token, side:booking.student.id===user.id?"student":"tutor", now, canEnter:!!token && canEnter(booking,now)};
   }
 
   private async access(id:string, user:AuthenticatedUser) {
     const booking = await this.db.booking.findFirst({
       where:{id,OR:[{studentId:user.id},{tutorId:user.id}]},
-      select:{studentId:true,status:true,startsAt:true,endsAt:true},
+      select:{...paymentFields,studentId:true,status:true,startsAt:true,endsAt:true},
     });
     if(!booking) throw new NotFoundException();
-    if(!canEnter(booking,Date.now())) throw new ConflictException("Classroom closed");
+    if(!paid(booking) || !canEnter(booking,Date.now())) throw new ConflictException("Classroom closed");
     const side:Side = booking.studentId===user.id?"student":"tutor";
     const room = this.rooms.get(id) ?? {};
     return {room,side,other:room[side==="tutor"?"student":"tutor"],endsAt:booking.endsAt};
   }
 
   @Post(":id/room/:key")
-  async join(@CurrentUser() user:AuthenticatedUser,@Param("id",ParseUUIDPipe) id:string,@Param("key",ParseUUIDPipe) key:string) {
+  async join(@CurrentUser() user:AuthenticatedUser,@Param("id") token:string,@Param("key",ParseUUIDPipe) key:string) {
+    const id=readLink(token,user.id);
     const {side, endsAt} = await this.access(id,user);
     await this.db.auditLog.create({data:{actorId:user.id,action:"lesson.joined",resourceType:"Booking",resourceId:id,metadata:{side}}});
     const room = this.rooms.get(id) ?? {};
@@ -74,7 +103,8 @@ export class LessonsController {
   }
 
   @Get(":id/room/:key")
-  async poll(@CurrentUser() user:AuthenticatedUser,@Param("id",ParseUUIDPipe) id:string,@Param("key",ParseUUIDPipe) key:string) {
+  async poll(@CurrentUser() user:AuthenticatedUser,@Param("id") token:string,@Param("key",ParseUUIDPipe) key:string) {
+    const id=readLink(token,user.id);
     const {side,room,other} = await this.access(id,user);
     const peer=room[side];
     if(!peer || peer.key!==key) throw new ConflictException();
@@ -84,7 +114,8 @@ export class LessonsController {
   }
 
   @Post(":id/room/:key/signal")
-  async signal(@CurrentUser() user:AuthenticatedUser,@Param("id",ParseUUIDPipe) id:string,@Param("key",ParseUUIDPipe) key:string,@Body() dto:Signal) {
+  async signal(@CurrentUser() user:AuthenticatedUser,@Param("id") token:string,@Param("key",ParseUUIDPipe) key:string,@Body() dto:Signal) {
+    const id=readLink(token,user.id);
     const {side,room,other} = await this.access(id,user);
     const peer=room[side];
     if(!peer || peer.key!==key || other?.key!==dto.to) throw new ConflictException();
@@ -93,7 +124,8 @@ export class LessonsController {
   }
 
   @Delete(":id/room/:key")
-  async leave(@CurrentUser() user:AuthenticatedUser,@Param("id",ParseUUIDPipe) id:string,@Param("key",ParseUUIDPipe) key:string) {
+  async leave(@CurrentUser() user:AuthenticatedUser,@Param("id") token:string,@Param("key",ParseUUIDPipe) key:string) {
+    const id=readLink(token,user.id);
     const {side,room}=await this.access(id,user);
     if(room[side]?.key===key) delete room[side];
     return {ok:true};

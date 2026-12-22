@@ -98,10 +98,14 @@ export class CoursesController {
         _count:{select:{enrollments:{where:{status:"ACTIVE"}}}},
       },
     });
+    const startTime = (session: unknown) => {
+      if (session && typeof session === "object" && "startsAt" in session && session.startsAt instanceof Date) return session.startsAt.getTime();
+      throw new Error("Invalid course session start");
+    };
     return rows
       .filter((row)=>row.sessions.length)
       .map(({_count,...row})=>({...row,seatsTaken:_count.enrollments}))
-      .sort((a,b)=>a.sessions[0].startsAt.getTime()-b.sessions[0].startsAt.getTime());
+      .sort((a,b)=>startTime(a.sessions[0])-startTime(b.sessions[0]));
   }
 
   @Roles("STUDENT")
