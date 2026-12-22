@@ -196,6 +196,7 @@ export function TeachingGroupCard({ course, onChange }: { course: TeachingGroupC
         <span className="ms-auto text-xs text-ink/50">اشترك {formatDateTime(e.createdAt)}</span>
       </li>)}</ul> : <p className="text-sm text-ink/60">{course.status === "CANCELLED" ? "تم رد المبلغ لكل الطلاب." : "لا يوجد طلاب مشتركين حتى الآن."}</p>}
     </div>
+    {course.status==="STARTED" && course.priceMinor===0 && course.enrollments.length===1 && <Link href={"/live/"+course.id} className="mt-4 inline-block rounded-xl bg-teal px-5 py-3 font-bold text-white">دخول فصل الفيديو</Link>}
     {course.status !== "CANCELLED" && <CourseChat id={course.id} />}
     {beforeFirst && course.status !== "CANCELLED" && <div className="mt-4 flex flex-wrap gap-2">
       {course.status === "OPEN" && <button disabled={busy || !taken} onClick={() => act("start")} className="rounded-xl bg-teal px-4 py-2 text-sm font-bold text-white disabled:opacity-40">ابدأ بالعدد الحالي</button>}
@@ -234,6 +235,7 @@ export function LearningGroupCard({ course, onChange }: { course: LearningGroupC
     </p>}
     {course.status === "CANCELLED" && course.cancellationReason && <p className="mt-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">سبب الإلغاء: {course.cancellationReason}</p>}
     <SessionList sessions={course.sessions} />
+    {course.status==="STARTED" && course.priceMinor===0 && seat?.status==="ACTIVE" && <LiveButton id={course.id}/>}
     {course.status !== "CANCELLED" && seat?.status === "ACTIVE" && <CourseChat id={course.id} />}
     {course.status === "OPEN" && !withdrawn && <button disabled={busy} onClick={withdraw} className="mt-3 rounded-xl border border-rose-300 px-4 py-2 text-sm font-bold text-rose-700">انسحاب واسترداد المبلغ</button>}
     {error && <p role="alert" className="mt-2 text-sm font-bold text-rose-700">{error}</p>}
@@ -334,4 +336,10 @@ export function GroupCoursesSection() {
       <div className="mt-10"><OpenGroupCourses mode="public" initial={rows} /></div>
     </div>
   </section>;
+}
+
+function LiveButton({id}:{id:string}) {
+  const [available,setAvailable]=useState(false);
+  useEffect(()=>{void apiGet("/lessons/course/"+id+"/live").then(()=>setAvailable(true)).catch(()=>setAvailable(false));},[id]);
+  return available?<Link href={"/live/"+id} className="mt-4 inline-block rounded-xl bg-teal px-5 py-3 font-bold text-white">دخول فصل الفيديو</Link>:null;
 }

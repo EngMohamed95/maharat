@@ -45,6 +45,11 @@ export function LoginForm() {
       const course = new URLSearchParams(location.search).get("course");
       const lesson = new URLSearchParams(location.search).get("lesson");
       sessionChanged();
+      const live = new URLSearchParams(location.search).get("live");
+      if (live && /^[a-f0-9-]{36}$/i.test(live)) {
+        window.location.replace("/live/" + live);
+        return;
+      }
       if (course && !tutor && /^[a-f0-9-]{36}$/i.test(course) && roles.includes("STUDENT")) {
         window.location.replace("/student/courses?course=" + encodeURIComponent(course));
         return;

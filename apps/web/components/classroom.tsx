@@ -5,7 +5,7 @@ import { apiGet, apiMutate } from "../lib/api";
 
 import { demoSignals } from "./demo-signals";
 
-type Props={demo?:"student"|"tutor";title:string;id:string;name:string;remaining:ReactNode;early:boolean;onLeave:()=>void};
+type Props={previewUrl?:string;demo?:"student"|"tutor";title:string;id:string;name:string;remaining:ReactNode;early:boolean;onLeave:()=>void};
 type Kind="audio"|"video"|"screen";
 type Connection={pc:RTCPeerConnection;video?:RTCRtpSender;audio?:RTCRtpSender;chat:RTCDataChannel|null};
 type Signal={peer:string|null;sdp?:string};
@@ -23,7 +23,7 @@ async function publish(pc:RTCPeerConnection,path:string,to:string,description:RT
   await apiMutate(path+"/signal","POST",{to,sdp:pc.localDescription?.sdp});
 }
 
-export function Classroom({demo,title,id,name,remaining,early,onLeave}:Props) {
+export function Classroom({previewUrl,demo,title,id,name,remaining,early,onLeave}:Props) {
   const [showChat,setShowChat]=useState(true);
   useEffect(()=>{
     const narrow=window.matchMedia("(max-width: 1023px)");
@@ -213,7 +213,8 @@ export function Classroom({demo,title,id,name,remaining,early,onLeave}:Props) {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-4 text-sm">
-        {demo && !ready && <a className="rounded-xl bg-teal px-4 py-2 font-bold" href={"/test-classroom?room="+id+"&side="+opposite} target="_blank" rel="noopener noreferrer">افتح شاشة {name}</a>}
+        {!demo && !ready && previewUrl && <a className="rounded-xl bg-teal px-4 py-2 font-bold" href={previewUrl}>تجربة الطرفين على جهازي</a>}
+        {demo && !ready && <a className="rounded-xl bg-teal px-4 py-2 font-bold" href={previewUrl ?? ("/test-classroom?room="+id+"&side="+opposite)} target="_blank" rel="noopener noreferrer">افتح شاشة {name}</a>}
         <span className="text-slate-300">{demo?"مدة التجربة":early?"يبدأ بعد":"متبقّي"} <span className="mr-2 font-bold tabular-nums text-white">{remaining}</span></span>
       </div>
     </header>

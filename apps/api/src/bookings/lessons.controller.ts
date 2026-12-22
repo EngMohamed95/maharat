@@ -76,7 +76,37 @@ export class LessonsController {
     return {...booking, payments:booking.payments.map(({status})=>({status})),token, side:booking.student.id===user.id?"student":"tutor", now, canEnter:!!token && canEnter(booking,now)};
   }
 
+  private roomId(token:string,userId:string) {
+    return token.startsWith("course_") && isUUID(token.slice(7)) ? token : readLink(token,userId);
+  }
+
+  // A free, started course with a single active student can use the two-person room.
+  @Get("course/:courseId/live")
+  async live(@CurrentUser() user:AuthenticatedUser,@Param("courseId",ParseUUIDPipe) courseId:string) {
+    const course=await this.db.course.findUnique({
+      where:{id:courseId},
+      select:{title:true,kind:true,status:true,tutorId:true,priceMinor:true,
+        tutor:{select:{displayName:true,status:true}},
+        sessions:{orderBy:{endsAt:"desc"},take:1,select:{endsAt:true}},
+        enrollments:{where:{status:"ACTIVE"},take:2,select:{studentId:true,priceMinor:true,refundedAt:true,cancelledAt:true,
+          student:{select:{displayName:true,status:true}}}},
+      },
+    });
+    const seat=course?.enrollments[0],endsAt=course?.sessions[0]?.endsAt;
+    if(!course || course.kind!=="GROUP" || course.status!=="STARTED" || course.priceMinor!==0 ||
+      !endsAt || +endsAt<=Date.now() || course.enrollments.length!==1 || !seat || seat.priceMinor!==0 ||
+      seat.refundedAt || seat.cancelledAt || seat.student.status!=="ACTIVE" || course.tutor.status!=="ACTIVE" ||
+      (user.id!==course.tutorId && user.id!==seat.studentId)) throw new NotFoundException();
+    const side:Side=user.id===course.tutorId?"tutor":"student";
+    return {title:course.title,side,name:side==="student"?course.tutor.displayName:seat.student.displayName,endsAt};
+  }
+
   private async access(id:string, user:AuthenticatedUser) {
+    if(id.startsWith("course_")) {
+      const {side,endsAt}=await this.live(user,id.slice(7));
+      const room=this.rooms.get(id) ?? {};
+      return {room,side,other:room[side==="tutor"?"student":"tutor"],endsAt};
+    }
     const booking = await this.db.booking.findFirst({
       where:{id,OR:[{studentId:user.id},{tutorId:user.id}]},
       select:{...paymentFields,studentId:true,status:true,startsAt:true,endsAt:true},
@@ -90,9 +120,9 @@ export class LessonsController {
 
   @Post(":id/room/:key")
   async join(@CurrentUser() user:AuthenticatedUser,@Param("id") token:string,@Param("key",ParseUUIDPipe) key:string) {
-    const id=readLink(token,user.id);
+    const id=this.roomId(token,user.id);
     const {side, endsAt} = await this.access(id,user);
-    await this.db.auditLog.create({data:{actorId:user.id,action:"lesson.joined",resourceType:"Booking",resourceId:id,metadata:{side}}});
+    await this.db.auditLog.create({data:{actorId:user.id,action:"lesson.joined",resourceType:id.startsWith("course_")?"Course":"Booking",resourceId:id.startsWith("course_")?id.slice(7):id,metadata:{side}}});
     const room = this.rooms.get(id) ?? {};
     if(!this.rooms.has(id)) {
       this.rooms.set(id,room);
@@ -104,7 +134,7 @@ export class LessonsController {
 
   @Get(":id/room/:key")
   async poll(@CurrentUser() user:AuthenticatedUser,@Param("id") token:string,@Param("key",ParseUUIDPipe) key:string) {
-    const id=readLink(token,user.id);
+    const id=this.roomId(token,user.id);
     const {side,room,other} = await this.access(id,user);
     const peer=room[side];
     if(!peer || peer.key!==key) throw new ConflictException();
@@ -115,7 +145,7 @@ export class LessonsController {
 
   @Post(":id/room/:key/signal")
   async signal(@CurrentUser() user:AuthenticatedUser,@Param("id") token:string,@Param("key",ParseUUIDPipe) key:string,@Body() dto:Signal) {
-    const id=readLink(token,user.id);
+    const id=this.roomId(token,user.id);
     const {side,room,other} = await this.access(id,user);
     const peer=room[side];
     if(!peer || peer.key!==key || other?.key!==dto.to) throw new ConflictException();
@@ -125,7 +155,7 @@ export class LessonsController {
 
   @Delete(":id/room/:key")
   async leave(@CurrentUser() user:AuthenticatedUser,@Param("id") token:string,@Param("key",ParseUUIDPipe) key:string) {
-    const id=readLink(token,user.id);
+    const id=this.roomId(token,user.id);
     const {side,room}=await this.access(id,user);
     if(room[side]?.key===key) delete room[side];
     return {ok:true};
