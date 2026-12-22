@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get,
 import { FileInterceptor } from "@nestjs/platform-express";
 import { Throttle } from "@nestjs/throttler";
 import { IsString, Length, Matches, MaxLength } from "class-validator";
-import { hash, verify } from "argon2";
+import { hash, verify } from "./password";
 import sharp from "sharp";
 import { CurrentUser } from "./auth.decorators";
 import type { AuthenticatedUser } from "./auth.types";

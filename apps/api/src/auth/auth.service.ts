@@ -3,7 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { createHash, randomBytes } from "node:crypto";
 import type { Request, Response } from "express";
 import { RegisterDto } from "./dto/register.dto";
-import { hash, verify } from "argon2";
+import { hash, verify } from "./password";
 import { UserStatus } from "../generated/prisma/enums";
 import { PrismaService } from "../prisma/prisma.service";
 import { CSRF_COOKIE, SESSION_COOKIE } from "./auth.constants";

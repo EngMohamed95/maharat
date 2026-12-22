@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { hash, verify } from "argon2";
+import { hash, verify } from "../auth/password";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import type { Prisma } from "../generated/prisma/client";
 import { ApplicationStatus, BookingStatus, RoleName, TutorProfileStatus, UserStatus } from "../generated/prisma/enums";
