@@ -1,3 +1,4 @@
+import { AccountMail, queuedEmail } from "../mail/account-mail";
 import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { createHash, randomBytes } from "node:crypto";
@@ -11,7 +12,7 @@ import { LoginDto } from "./dto/login.dto";
 
 @Injectable()
 export class AuthService {
-  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService) {}
+  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService, private readonly mail: AccountMail) {}
 
   setCsrfCookie(response: Response) {
     const token = randomBytes(24).toString("base64url");
@@ -28,6 +29,7 @@ export class AuthService {
       await this.prisma.user.create({
         data: {
           email: dto.email.trim().toLowerCase(), displayName: dto.displayName.trim(), passwordHash,
+          auditLogs: { create: queuedEmail(applying ? "submitted" : "student") },
           roles: { create: { role: { connect: { name: "STUDENT" } } } },
           studentProfile: { create: { timeZone } },
           ...(applying ? {
@@ -51,6 +53,7 @@ export class AuthService {
       }
       throw error;
     }
+    this.mail.wake();
     return this.login(dto, request, response);
   }
 
@@ -60,7 +63,7 @@ export class AuthService {
       where: { email },
       include: { roles: { include: { role: true } } },
     });
-    if (!user || !(await verify(user.passwordHash, dto.password))) throw new UnauthorizedException("Invalid email or password");
+    if (!user || user.status === UserStatus.DELETED || !(await verify(user.passwordHash, dto.password))) throw new UnauthorizedException("Invalid email or password");
     if (user.status !== UserStatus.ACTIVE) throw new ForbiddenException("This account is suspended");
 
     const token = randomBytes(32).toString("base64url");

@@ -59,6 +59,23 @@ export function AdminUsers({ currentUserId, onChange }: { currentUserId: string;
 
   useEffect(load, [load]);
 
+  const [deleting, setDeleting] = useState<AdminUser | null>(null);
+  async function remove(user: AdminUser, adminPassword: string) {
+    setBusyId(user.id);
+    setDeleting(null);
+    try {
+      await apiMutate("/admin/users/" + user.id, "DELETE", { adminPassword });
+      setNotice({ ok: true, text: "تم حذف حساب " + user.email });
+      if (data?.items.length === 1 && page > 1) setPage(page - 1);
+      else load();
+      onChange?.();
+    } catch (error) {
+      const status = error instanceof ApiError ? error.status : 0;
+      setNotice({ ok: false, text: status === 409 ? "سوِّ الحجوزات والكورسات والمدفوعات المعلّقة قبل الحذف." :
+        status === 403 ? "تحقق من كلمة مرور الإدارة وصلاحياتك." : "تعذر حذف الحساب. حدّث الصفحة وحاول مجددًا." });
+    } finally { setBusyId(null); }
+  }
+
   async function toggle(user: AdminUser) {
     const suspend = user.status === "ACTIVE";
     if (suspend && !window.confirm(`إيقاف حساب ${user.displayName}؟ سيتم تسجيل خروجه فورًا ولن يتمكن من الدخول حتى تتم إعادة التفعيل.`)) return;
@@ -78,6 +95,17 @@ export function AdminUsers({ currentUserId, onChange }: { currentUserId: string;
 
   return (
     <div>
+      {deleting && <dialog ref={node => { if (node && !node.open) node.showModal(); }} onCancel={() => setDeleting(null)}
+        className="m-auto w-full max-w-md rounded-2xl p-6 text-ink backdrop:bg-black/40">
+        <form onSubmit={e => { e.preventDefault(); void remove(deleting, String(new FormData(e.currentTarget).get("password"))); }}>
+          <h2 className="text-xl font-bold">حذف الحساب نهائيًا؟</h2>
+          <p className="my-3 break-words">{deleting.displayName} — {deleting.email}</p>
+          <p>لا يمكن استعادة الحساب بعد الحذف. ستبقى سجلات الدروس والمعاملات السابقة باسم حساب محذوف.</p>
+          <label>كلمة مرور الإدارة<input required name="password" type="password" autoComplete="current-password" minLength={8} maxLength={128} className="my-3 block w-full rounded-xl border p-3" /></label>
+          <button className="rounded-xl bg-rose-700 px-4 py-2 text-white">تأكيد الحذف</button>
+          <button type="button" className="px-4" onClick={() => setDeleting(null)}>إلغاء</button>
+        </form>
+      </dialog>}
       {target && <AdminPasswordDialog user={target} self={target.id === currentUserId}
         onCancel={() => setTarget(null)}
         onSaved={() => {
@@ -138,6 +166,9 @@ export function AdminUsers({ currentUserId, onChange }: { currentUserId: string;
                         <td className="py-3">
                           <div className="flex items-center gap-2">
                             <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${user.status === "ACTIVE" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>{user.status === "ACTIVE" ? "نشط" : "موقوف"}</span>
+                            {user.id !== currentUserId && user.status !== "DELETED" &&
+                              <button type="button" disabled={busyId !== null} onClick={() => setDeleting(user)}
+                                className="rounded-full bg-rose-700 px-3 py-1 text-xs font-bold text-white disabled:opacity-50">حذف الحساب</button>}
                             {canToggle ? (
                               <button onClick={() => toggle(user)} disabled={busyId === user.id} className={`rounded-full px-3 py-1 text-xs font-bold disabled:opacity-50 ${user.status === "ACTIVE" ? "border border-rose-200 text-rose-700" : "bg-teal text-white"}`}>
                                 {user.status === "ACTIVE" ? "إيقاف" : "إعادة تفعيل"}

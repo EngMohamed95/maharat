@@ -1,3 +1,4 @@
+import { AccountMailModule } from "./mail/account-mail";
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { APP_GUARD } from "@nestjs/core";
@@ -19,6 +20,7 @@ import { TutorsModule } from "./tutors/tutors.module";
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }),
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
     PrismaModule,
+    AccountMailModule,
     AuthModule,
     TutorsModule,
     BookingsModule,

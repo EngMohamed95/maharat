@@ -1,3 +1,4 @@
+import { AccountMail, queuedEmail } from "../mail/account-mail";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { hash, verify } from "../auth/password";
 import type { AuthenticatedUser } from "../auth/auth.types";
@@ -9,7 +10,7 @@ export type ApplicationDecision = "approve" | "reject";
 
 @Injectable()
 export class AdminService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly mail: AccountMail) {}
 
   async listApplications(status: ApplicationStatus) {
     const applications = await this.prisma.tutorApplication.findMany({
@@ -46,7 +47,7 @@ export class AdminService {
 
   async decide(admin: AuthenticatedUser, id: string, decision: ApplicationDecision, notes?: string) {
     const nextStatus = decision === "approve" ? ApplicationStatus.APPROVED : ApplicationStatus.REJECTED;
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const application = await tx.tutorApplication.findUnique({
         where: { id },
         select: { id: true, applicantId: true, applicant: { select: { tutorProfile: { select: { id: true } } } } },
@@ -90,11 +91,14 @@ export class AdminService {
           metadata: { applicantId: application.applicantId, notes: notes?.trim() || null },
         },
       });
+      await tx.auditLog.create({ data: { actorId: application.applicantId, ...queuedEmail(decision === "approve" ? "approved" : "rejected") } });
       return tx.tutorApplication.findUniqueOrThrow({
         where: { id },
         select: { id: true, status: true, reviewedAt: true, reviewNotes: true, applicantId: true },
       });
     });
+    this.mail.wake();
+    return result;
   }
 
   async activity(page: number, pageSize: number, action?: string) {
@@ -159,14 +163,13 @@ export class AdminService {
     return { items, total, page: filter.page, pageSize: filter.pageSize };
   }
 
-  async resetPassword(admin: AuthenticatedUser, id: string, adminPassword: string, newPassword: string) {
+  private async verifiedChange<T>(admin: AuthenticatedUser, id: string, adminPassword: string, apply: (tx: Prisma.TransactionClient) => Promise<T>) {
     const actor = await this.prisma.user.findUnique({
       where: { id: admin.id }, select: { passwordHash: true },
     });
     if (!actor || !(await verify(actor.passwordHash, adminPassword))) {
       throw new ForbiddenException("Admin verification failed");
     }
-    const passwordHash = await hash(newPassword);
     return this.prisma.$transaction(async (tx) => {
       // Lock in a consistent order if two admins are changing each other's credentials.
       await tx.$queryRaw`SELECT id FROM \`User\` WHERE id IN (${admin.id}, ${id}) ORDER BY id FOR UPDATE`;
@@ -178,6 +181,57 @@ export class AdminService {
         select: { id: true },
       });
       if (!active) throw new ForbiddenException("Please sign in again");
+      return apply(tx);
+    });
+  }
+
+  async deleteAccount(admin: AuthenticatedUser, id: string, adminPassword: string) {
+    if (admin.id === id) throw new BadRequestException("Cannot delete your own account");
+    return this.verifiedChange(admin, id, adminPassword, async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id },
+        select: { status: true, _count: { select: {
+          studentBookings: true, tutorBookings: true, payouts: true, enrollments: true,
+          reviewsWritten: true, reviewsReceived: true,
+          courses: { where: { enrollments: { some: {} } } },
+        } } },
+      });
+      if (!user || user.status === UserStatus.DELETED) throw new NotFoundException("User not found");
+      const future = { sessions: { some: { endsAt: { gt: new Date() } } } };
+      const pending = await tx.user.count({ where: { id, OR: [
+        { studentBookings: { some: { status: { in: ["PENDING_PAYMENT", "CONFIRMED"] } } } },
+        { tutorBookings: { some: { status: { in: ["PENDING_PAYMENT", "CONFIRMED"] } } } },
+        { payouts: { some: { status: { in: ["PENDING", "PROCESSING"] } } } },
+        { courses: { some: { ...future, enrollments: { some: { status: "ACTIVE" } } } } },
+        { enrollments: { some: { status: "ACTIVE", course: future } } },
+      ] } });
+      if (pending) throw new ConflictException("Resolve outstanding bookings, courses or payouts first");
+      await tx.tutorApplication.deleteMany({ where: { applicantId: id } });
+      const history = Object.values(user._count).some(Boolean);
+      if (history) {
+        // Keep the foreign key for past payments and lessons, without reusable credentials.
+        await tx.session.deleteMany({ where: { userId: id } });
+        await tx.userRole.deleteMany({ where: { userId: id } });
+        await tx.studentProfile.deleteMany({ where: { userId: id } });
+        await tx.tutorProfile.deleteMany({ where: { userId: id } });
+        await tx.course.deleteMany({ where: { tutorId: id, enrollments: { none: {} }, bookings: { none: {} } } });
+        await tx.user.update({ where: { id }, data: {
+          status: "DELETED", email: id + "@deleted.invalid", passwordHash: "deleted",
+          displayName: "حساب محذوف", avatar: null, emailVerifiedAt: null,
+        } });
+      } else {
+        await tx.user.delete({ where: { id } });
+      }
+      await tx.auditLog.create({ data: {
+        actorId: admin.id, action: "user.deleted", resourceType: "User", resourceId: id, metadata: { history },
+      } });
+      return { id };
+    });
+  }
+
+  async resetPassword(admin: AuthenticatedUser, id: string, adminPassword: string, newPassword: string) {
+    return this.verifiedChange(admin, id, adminPassword, async (tx) => {
+      const passwordHash = await hash(newPassword);
       const updated = await tx.user.updateMany({
         where: { id, status: { not: UserStatus.DELETED } }, data: { passwordHash },
       });

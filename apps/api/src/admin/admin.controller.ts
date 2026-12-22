@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Query } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { ApiTags } from "@nestjs/swagger";
 import { Type } from "class-transformer";
@@ -69,11 +69,14 @@ export class ListBookingsQuery extends PageQuery {
   search?: string;
 }
 
-export class ResetPasswordDto {
+export class VerifyAdminDto {
   @IsString()
   @MinLength(8)
   @MaxLength(128)
   adminPassword!: string;
+}
+
+export class ResetPasswordDto extends VerifyAdminDto {
 
   @IsString()
   @MinLength(8)
@@ -122,6 +125,12 @@ export class AdminController {
   @Patch("users/:id/password")
   resetPassword(@CurrentUser() admin: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string, @Body() dto: ResetPasswordDto) {
     return this.admin.resetPassword(admin, id, dto.adminPassword, dto.newPassword);
+  }
+
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  @Delete("users/:id")
+  deleteAccount(@CurrentUser() admin: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string, @Body() dto: VerifyAdminDto) {
+    return this.admin.deleteAccount(admin, id, dto.adminPassword);
   }
 
   @Patch("users/:id/status")
