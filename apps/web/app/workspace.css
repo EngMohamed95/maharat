@@ -2,9 +2,6 @@
   background: var(--bg);
   overflow-wrap: anywhere;
 }
-.dashboard-page > div {
-  max-width: 1280px;
-}
 .dashboard-page > div > aside {
   position: sticky;
   top: 0;

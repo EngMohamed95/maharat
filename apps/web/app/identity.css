@@ -7,9 +7,6 @@
   color: var(--heading);
   font-variant-numeric: tabular-nums;
 }
-.dashboard-page > div {
-  max-width: 1520px;
-}
 .dashboard-page > div > aside {
   width: clamp(204px, 16.7vw, 236px);
   padding: 16px 10px;

@@ -103,7 +103,7 @@ export function DashboardShell({
         (href !== "/" + role && pathname.startsWith(href + "/"));
   return (
     <main data-role={role} data-overview={overview} className="dashboard-page min-h-screen bg-[#f6f7f9] text-ink">
-      <div className="mx-auto flex min-h-screen max-w-[1600px]">
+      <div className="flex min-h-screen w-full">
         <aside className="hidden w-72 shrink-0 border-ink/10 bg-white p-6 lg:flex lg:flex-col">
           <Brand />
           <nav className="mt-10 space-y-2" aria-label={`${tx("قائمة ", "Menu ")}${config.label}`}>
