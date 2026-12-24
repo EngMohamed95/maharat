@@ -8,7 +8,8 @@ try {
 }
 process.env.NODE_ENV = "production";
 
-let frontend, backend;
+let frontend, backend, webReady, apiReady;
+let waiting = 0;
 function unavailable(res) {
   if (res.headersSent) return res.destroy();
   res.writeHead(503, { "Content-Type": "text/plain", "Retry-After": "10", "Cache-Control": "no-store" });
@@ -17,7 +18,24 @@ function unavailable(res) {
 
 // Bind the hosting port before loading either framework. Never forward API requests to Next.
 const server = createServer(async (req, res) => {
-  const handler = /^\/api(?:\/|\?|$)/.test(req.url) ? backend : frontend;
+  const isApi = /^\/api(?:\/|\?|$)/.test(req.url);
+  // Hostinger can send requests to a new worker before its frameworks are ready.
+  if (!(isApi ? backend : frontend)) {
+    if (waiting >= 64) return unavailable(res);
+    waiting++;
+    let timer;
+    try {
+      await Promise.race([
+        isApi ? apiReady : webReady,
+        new Promise(resolve => { timer = setTimeout(resolve, 15000); }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      waiting--;
+    }
+    if (req.destroyed || res.destroyed) return;
+  }
+  const handler = isApi ? backend : frontend;
   if (!handler) return unavailable(res);
   try {
     await handler(req, res);
@@ -55,6 +73,6 @@ async function startApi() {
 const port = process.env.PORT || "3000";
 server.listen(/^\d+$/.test(port) ? Number(port) : port, () => {
   console.info("Maharat HTTP listener ready");
-  startWeb().catch(error => console.error("Web startup failed", error.name, error.code));
-  startApi().catch(error => console.error("API startup failed", error.name, error.code));
+  webReady = startWeb().catch(error => console.error("Web startup failed", error.name, error.code));
+  apiReady = startApi().catch(error => console.error("API startup failed", error.name, error.code));
 });
