@@ -1,7 +1,18 @@
 "use client";
+import { useText, DataTable } from "./ui";
+import { localText } from "../lib/locale";
 
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, apiGet, apiMutate, formatDateTime, formatMoney, formatRelative, stateFromError, type LoadState } from "../lib/api";
+import {
+  ApiError,
+  apiGet,
+  apiMutate,
+  formatDateTime,
+  formatMoney,
+  formatRelative,
+  stateFromError,
+  type LoadState,
+} from "../lib/api";
 import { Pager, type Paged } from "./admin-page";
 
 type Application = {
@@ -25,7 +36,14 @@ type Application = {
 
 export type ApplicationStatus = "SUBMITTED" | "APPROVED" | "REJECTED";
 
-export function TutorApplications({ onChange, status = "SUBMITTED" }: { onChange?: () => void; status?: ApplicationStatus }) {
+export function TutorApplications({
+  onChange,
+  status = "SUBMITTED",
+}: {
+  onChange?: () => void;
+  status?: ApplicationStatus;
+}) {
+  const tx = useText();
   const [rows, setRows] = useState<Application[]>([]);
   const [state, setState] = useState<LoadState>("loading");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -44,9 +62,21 @@ export function TutorApplications({ onChange, status = "SUBMITTED" }: { onChange
   useEffect(load, [load]);
 
   async function decide(application: Application, decision: "approve" | "reject") {
+    if (
+      !window.confirm(
+        (decision === "approve"
+          ? tx("اعتماد الطلب؟", "Approve application?")
+          : tx("رفض الطلب؟", "Decline application?")) +
+          " " +
+          application.applicant.displayName,
+      )
+    )
+      return;
     let notes: string | undefined;
     if (decision === "reject") {
-      const reason = window.prompt(`سبب رفض طلب ${application.applicant.displayName} (اختياري):`);
+      const reason = window.prompt(
+        `${tx("سبب رفض طلب ", "Reason for declining the application from ")}${application.applicant.displayName}${tx(" (اختياري):", " (optional)")}`,
+      );
       if (reason === null) return;
       notes = reason.trim() || undefined;
     }
@@ -54,33 +84,67 @@ export function TutorApplications({ onChange, status = "SUBMITTED" }: { onChange
     setNotice(null);
     try {
       await apiMutate(`/admin/tutor-applications/${application.id}/${decision}`, "PATCH", notes ? { notes } : {});
-      setNotice({ ok: true, text: decision === "approve" ? `تم اعتماد ${application.applicant.displayName} وأصبح ملفه ظاهرًا للطلاب.` : `تم رفض طلب ${application.applicant.displayName}.` });
+      setNotice({
+        ok: true,
+        text:
+          decision === "approve"
+            ? `${tx("تم اعتماد ", "Approved ")}${application.applicant.displayName}${tx(" وأصبح ملفه ظاهرًا للطلاب.", " and published their profile.")}`
+            : `${tx("تم رفض طلب ", "Declined application from ")}${application.applicant.displayName}.`,
+      });
       onChange?.();
     } catch (error) {
-      setNotice({ ok: false, text: error instanceof ApiError && error.status === 409 ? "تمت مراجعة هذا الطلب بالفعل." : "تعذر حفظ القرار. حاول مرة أخرى." });
+      setNotice({
+        ok: false,
+        text:
+          error instanceof ApiError && error.status === 409
+            ? tx("تمت مراجعة هذا الطلب بالفعل.", "Already reviewed.")
+            : tx("تعذر حفظ القرار. حاول مرة أخرى.", "Could not save decision. Try again."),
+      });
     } finally {
       setBusyId(null);
       load();
     }
   }
 
-  if (state === "loading") return <div className="animate-pulse rounded-2xl bg-ink/5 p-6 text-sm text-ink/45">جارٍ تحميل الطلبات…</div>;
-  if (state !== "ready") return <div className="rounded-2xl bg-rose-50 p-5 text-sm font-bold text-rose-700">تعذر تحميل طلبات المعلّمين.</div>;
+  if (state === "loading")
+    return (
+      <div className="animate-pulse rounded-2xl bg-ink/5 p-6 text-sm text-ink/45">
+        {tx("جارٍ تحميل الطلبات…", "Loading applications…")}
+      </div>
+    );
+  if (state !== "ready")
+    return (
+      <div className="rounded-2xl bg-rose-50 p-5 text-sm font-bold text-rose-700">
+        {tx("تعذر تحميل طلبات المعلّمين.", "Unable to load applications.")}
+      </div>
+    );
 
   return (
     <div>
-      {notice ? <p className={`mb-4 rounded-xl p-3 text-sm font-bold ${notice.ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>{notice.text}</p> : null}
+      {notice ? (
+        <p
+          className={`mb-4 rounded-xl p-3 text-sm font-bold ${notice.ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}
+        >
+          {notice.text}
+        </p>
+      ) : null}
       {!rows.length ? (
-        <div className="rounded-2xl bg-[#f6f7f9] p-6 text-center text-sm text-ink/50">{status === "SUBMITTED" ? "لا توجد طلبات بانتظار المراجعة." : "لا توجد طلبات في هذه الحالة."}</div>
+        <div className="rounded-2xl bg-[#f6f7f9] p-6 text-center text-sm text-ink/50">
+          {status === "SUBMITTED"
+            ? tx("لا توجد طلبات بانتظار المراجعة.", "No applications awaiting review.")
+            : tx("لا توجد طلبات في هذه الحالة.", "No applications with this status.")}
+        </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-right text-sm">
+          <DataTable>
             <thead>
               <tr className="border-b border-ink/10 text-xs text-ink/40">
-                <th className="pb-3 font-bold">المتقدم</th>
-                <th className="pb-3 font-bold">اللغة والسعر</th>
-                <th className="pb-3 font-bold">وقت التقديم</th>
-                <th className="pb-3 font-bold">{status === "SUBMITTED" ? "القرار" : "المراجعة"}</th>
+                <th className="pb-3 font-bold">{tx("المتقدم", "Applicant")}</th>
+                <th className="pb-3 font-bold">{tx("اللغة والسعر", "Language and price")}</th>
+                <th className="pb-3 font-bold">{tx("وقت التقديم", "Submitted")}</th>
+                <th className="pb-3 font-bold">
+                  {status === "SUBMITTED" ? tx("القرار", "Decision") : tx("المراجعة", "Review")}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -88,59 +152,119 @@ export function TutorApplications({ onChange, status = "SUBMITTED" }: { onChange
                 const profile = application.applicant.tutorProfile;
                 return (
                   <tr key={application.id} className="border-b border-ink/5 align-top last:border-0">
-                    <td className="py-4">
+                    <td data-label={tx("المتقدم", "Applicant")} className="py-4">
                       <p className="font-black">{application.applicant.displayName}</p>
-                      <p className="mt-1 max-w-xs text-xs leading-5 text-ink/50">{profile?.headline ?? "لا يوجد ملف تعريفي"}</p>
+                      <p className="mt-1 max-w-xs text-xs leading-5 text-ink/50">
+                        {profile?.headline ?? tx("لا يوجد ملف تعريفي", "No profile")}
+                      </p>
                     </td>
-                    <td className="py-4 text-ink/60">
+                    <td data-label={tx("اللغة والسعر", "Language and price")} className="py-4 text-ink/60">
                       {profile ? (
                         <>
-                          <p>{profile.languages.map((entry) => entry.language.nameAr).join("، ") || "—"}</p>
-                          <p className="mt-1 font-bold">{formatMoney(profile.hourlyRateMinor, profile.currency)} / ساعة</p>
+                          <p>
+                            {profile.languages
+                              .map((entry) =>
+                                tx(
+                                  entry.language.nameAr,
+                                  new Intl.DisplayNames(["en"], { type: "language" }).of(entry.language.code) ??
+                                    entry.language.code,
+                                ),
+                              )
+                              .join(tx("، ", ", ")) || "—"}
+                          </p>
+                          <p className="mt-1 font-bold">
+                            {formatMoney(profile.hourlyRateMinor, profile.currency)}
+                            {tx(" / ساعة", " / hour")}
+                          </p>
                         </>
-                      ) : "—"}
+                      ) : (
+                        "—"
+                      )}
                     </td>
-                    <td className="py-4 text-ink/55">{application.submittedAt ? formatRelative(application.submittedAt) : "—"}</td>
-                    <td className="py-4">
+                    <td data-label={tx("وقت التقديم", "Submitted")} className="py-4 text-ink/55">
+                      {application.submittedAt ? formatRelative(application.submittedAt) : "—"}
+                    </td>
+                    <td
+                      data-label={status === "SUBMITTED" ? tx("القرار", "Decision") : tx("المراجعة", "Review")}
+                      className="py-4"
+                    >
                       {status !== "SUBMITTED" ? (
                         <div className="text-xs text-ink/55">
-                          <span className={`rounded-full px-3 py-1 font-bold ${application.status === "APPROVED" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>{application.status === "APPROVED" ? "معتمد" : "مرفوض"}</span>
-                          {application.reviewedAt ? <p className="mt-2">{formatDateTime(application.reviewedAt)}</p> : null}
-                          {application.reviewNotes ? <p className="mt-1 max-w-[220px] leading-5">{application.reviewNotes}</p> : null}
+                          <span
+                            className={`rounded-full px-3 py-1 font-bold ${application.status === "APPROVED" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}
+                          >
+                            {application.status === "APPROVED" ? tx("معتمد", "Approved") : tx("مرفوض", "Declined")}
+                          </span>
+                          {application.reviewedAt ? (
+                            <p className="mt-2">{formatDateTime(application.reviewedAt)}</p>
+                          ) : null}
+                          {application.reviewNotes ? (
+                            <p className="mt-1 max-w-[220px] leading-5">{application.reviewNotes}</p>
+                          ) : null}
                         </div>
                       ) : (
-                      <div className="flex gap-2">
-                        <button onClick={() => decide(application, "approve")} disabled={busyId === application.id || !profile} className="rounded-full bg-teal px-4 py-2 text-xs font-bold text-white disabled:opacity-50">اعتماد</button>
-                        <button onClick={() => decide(application, "reject")} disabled={busyId === application.id} className="rounded-full border border-rose-200 px-4 py-2 text-xs font-bold text-rose-700 disabled:opacity-50">رفض</button>
-                      </div>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => decide(application, "approve")}
+                            disabled={busyId === application.id || !profile}
+                            className="rounded-full bg-teal px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+                          >
+                            {tx("اعتماد", "Approve")}
+                          </button>
+                          <button
+                            onClick={() => decide(application, "reject")}
+                            disabled={busyId === application.id}
+                            className="rounded-full border border-rose-200 px-4 py-2 text-xs font-bold text-rose-700 disabled:opacity-50"
+                          >
+                            {tx("رفض", "Decline")}
+                          </button>
+                        </div>
                       )}
                     </td>
                   </tr>
                 );
               })}
             </tbody>
-          </table>
+          </DataTable>
         </div>
       )}
     </div>
   );
 }
 
-type Activity = { id: string; action: string; resourceType: string; createdAt: string; ipAddress: string | null; actor: { displayName: string; email: string } | null };
-
-export const actionLabels: Record<string, string> = {
-  "auth.login": "سجّل الدخول",
-  "booking.cancelled": "ألغى حجزًا",
-  "booking.completed": "أكّد إتمام درس",
-  "tutor_application.approved": "اعتمد طلب معلّم",
-  "tutor_application.rejected": "رفض طلب معلّم",
-  "user.password_changed": "غيّر كلمة مرور حسابه",
-  "user.password_reset": "غيّر كلمة مرور مستخدم",
-  "user.suspended": "أوقف حساب مستخدم",
-  "user.reactivated": "أعاد تفعيل حساب مستخدم",
+type Activity = {
+  id: string;
+  action: string;
+  resourceType: string;
+  createdAt: string;
+  ipAddress: string | null;
+  actor: { displayName: string; email: string } | null;
 };
 
-export function ActivityFeed({ refreshKey = 0, pageSize = 8, paginated = false, action = "" }: { refreshKey?: number; pageSize?: number; paginated?: boolean; action?: string }) {
+export const actionLabels: Record<string, string> = {
+  "auth.login": localText("سجّل الدخول", "Signed in"),
+  "booking.cancelled": localText("ألغى حجزًا", "Cancelled a booking"),
+  "booking.completed": localText("أكّد إتمام درس", "Marked lesson complete"),
+  "tutor_application.approved": localText("اعتمد طلب معلّم", "Approved a tutor"),
+  "tutor_application.rejected": localText("رفض طلب معلّم", "Declined a tutor"),
+  "user.password_changed": localText("غيّر كلمة مرور حسابه", "Changed their password"),
+  "user.password_reset": localText("غيّر كلمة مرور مستخدم", "Changed a user password"),
+  "user.suspended": localText("أوقف حساب مستخدم", "Suspended a user"),
+  "user.reactivated": localText("أعاد تفعيل حساب مستخدم", "Reactivated a user"),
+};
+
+export function ActivityFeed({
+  refreshKey = 0,
+  pageSize = 8,
+  paginated = false,
+  action = "",
+}: {
+  refreshKey?: number;
+  pageSize?: number;
+  paginated?: boolean;
+  action?: string;
+}) {
+  const tx = useText();
   const [data, setData] = useState<Paged<Activity> | null>(null);
   const [state, setState] = useState<LoadState>("loading");
   const [page, setPage] = useState(1);
@@ -154,7 +278,11 @@ export function ActivityFeed({ refreshKey = 0, pageSize = 8, paginated = false, 
 
   useEffect(() => {
     let cancelled = false;
-    const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize), ...(action ? { action } : {}) });
+    const query = new URLSearchParams({
+      page: String(page),
+      pageSize: String(pageSize),
+      ...(action ? { action } : {}),
+    });
     apiGet<Paged<Activity>>(`/admin/activity?${query}`)
       .then((result) => {
         if (cancelled) return;
@@ -169,9 +297,24 @@ export function ActivityFeed({ refreshKey = 0, pageSize = 8, paginated = false, 
     };
   }, [refreshKey, page, pageSize, action]);
 
-  if (state === "loading") return <div className="animate-pulse rounded-2xl bg-ink/5 p-6 text-sm text-ink/45">جارٍ التحميل…</div>;
-  if (state !== "ready" || !data) return <div className="rounded-2xl bg-rose-50 p-5 text-sm font-bold text-rose-700">تعذر تحميل سجل النشاط.</div>;
-  if (!data.items.length) return <div className="rounded-2xl bg-[#f6f7f9] p-6 text-center text-sm text-ink/50">لا يوجد نشاط مسجّل.</div>;
+  if (state === "loading")
+    return (
+      <div className="animate-pulse rounded-2xl bg-ink/5 p-6 text-sm text-ink/45">
+        {tx("جارٍ التحميل…", "Loading…")}
+      </div>
+    );
+  if (state !== "ready" || !data)
+    return (
+      <div className="rounded-2xl bg-rose-50 p-5 text-sm font-bold text-rose-700">
+        {tx("تعذر تحميل سجل النشاط.", "Unable to load activity.")}
+      </div>
+    );
+  if (!data.items.length)
+    return (
+      <div className="rounded-2xl bg-[#f6f7f9] p-6 text-center text-sm text-ink/50">
+        {tx("لا يوجد نشاط مسجّل.", "No activity yet.")}
+      </div>
+    );
 
   return (
     <div>
@@ -179,10 +322,20 @@ export function ActivityFeed({ refreshKey = 0, pageSize = 8, paginated = false, 
         {data.items.map((row) => (
           <li key={row.id} className="flex items-start justify-between gap-3 rounded-2xl bg-[#f6f7f9] p-4 text-sm">
             <div>
-              <p><span className="font-black">{row.actor?.displayName ?? "النظام"}</span> {actionLabels[row.action] ?? row.action}</p>
-              {paginated && row.actor ? <p className="mt-1 text-xs text-ink/40" dir="ltr">{row.actor.email}{row.ipAddress ? ` · ${row.ipAddress}` : ""}</p> : null}
+              <p>
+                <span className="font-black">{row.actor?.displayName ?? tx("النظام", "System")}</span>{" "}
+                {actionLabels[row.action] ?? row.action}
+              </p>
+              {paginated && row.actor ? (
+                <p className="mt-1 text-xs text-ink/40" dir="ltr">
+                  {row.actor.email}
+                  {row.ipAddress ? ` · ${row.ipAddress}` : ""}
+                </p>
+              ) : null}
             </div>
-            <span className="shrink-0 text-xs text-ink/45" title={formatDateTime(row.createdAt)}>{formatRelative(row.createdAt)}</span>
+            <span className="shrink-0 text-xs text-ink/45" title={formatDateTime(row.createdAt)}>
+              {formatRelative(row.createdAt)}
+            </span>
           </li>
         ))}
       </ol>

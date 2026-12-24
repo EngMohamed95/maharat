@@ -14,7 +14,10 @@
     "@maharat/shared": "*",
     "next": "16.5.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "@fontsource/ibm-plex-sans-arabic": "^5.3.1",
+    "@fontsource/plus-jakarta-sans": "^5.3.1",
+    "lucide-react": "^1.96.0"
   },
   "devDependencies": {
     "@types/node": "22.13.10",
@@ -26,4 +29,3 @@
     "typescript": "5.7.3"
   }
 }
-

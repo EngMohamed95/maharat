@@ -1,0 +1,153 @@
+﻿.directory {
+  background: var(--bg);
+  padding-block: 56px;
+  scroll-margin-top: 88px;
+}
+.directory.embedded {
+  padding: 0;
+}
+.search-tools,
+.filter-fields {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+}
+.search-tools {
+  margin-block: 24px;
+}
+.directory label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+}
+.directory :is(input, select) {
+  width: 100%;
+  padding: 8px 12px;
+  font-weight: 400;
+  font-size: 16px;
+}
+.full-filter {
+  flex: 2.8;
+}
+.small-filter {
+  display: none;
+}
+.tutor-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+.tutor-grid article {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.tutor-grid article:hover {
+  border-color: var(--primary);
+}
+.tutor-grid h3,
+.rate b {
+  font-size: 20px;
+}
+.tutor-grid p {
+  color: var(--body);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.7;
+  min-height: 3.4em;
+}
+.chip {
+  display: inline-block;
+  border-radius: 12px;
+  background: var(--light);
+  color: var(--primary);
+  font-weight: 600;
+  padding: 6px 12px;
+  font-size: 14px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.rate {
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+.directory .btn {
+  padding-inline: 8px;
+  font-size: 14px;
+}
+.embedded .tutor-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.sheet {
+  max-width: 560px;
+  margin: auto;
+}
+@media (max-width: 1100px) {
+  .full-filter {
+    display: none;
+  }
+  .small-filter {
+    display: block;
+  }
+  .filter-fields {
+    display: grid;
+    margin-block: 24px;
+  }
+  .sheet {
+    margin: auto auto 0;
+  }
+  .small-filter .btn {
+    padding-inline: 16px;
+  }
+  .tutor-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .directory {
+    padding-block: 32px;
+  }
+  .directory .tutor-grid {
+    grid-template-columns: 1fr;
+  }
+  .tutor-grid article {
+    padding: 18px;
+  }
+  .search-tools {
+    margin-block: 16px;
+  }
+  .directory .sheet {
+    max-width: 100%;
+  }
+}
+
+.embedded .full-filter {
+  display: none;
+}
+.embedded .small-filter {
+  display: block;
+}
+.embedded .filter-fields {
+  display: grid;
+  margin-block: 24px;
+}
+.full-filter {
+  flex: 3.4;
+}
+.filter-fields label {
+  font-size: 13px;
+}
+.directory .search-tools {
+  align-items: end;
+}
+.directory .full-filter select {
+  padding-inline: 6px;
+}

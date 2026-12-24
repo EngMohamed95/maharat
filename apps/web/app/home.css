@@ -1,0 +1,390 @@
+﻿.home-page {
+  background: white;
+  color: var(--heading);
+}
+.home-page > header {
+  position: sticky;
+  top: 0;
+  background: white;
+  z-index: 40;
+  border-bottom: 1px solid var(--border);
+}
+.home-page > header > nav,
+.nav-links,
+.home-page > footer > div,
+.why > div,
+.teach,
+.why span,
+.tag,
+.intro form,
+.intro label,
+.subjects a,
+.faq summary,
+.live,
+.float-time {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.home-page > header > nav {
+  min-height: 80px;
+  font-weight: 600;
+  font-size: 15px;
+}
+.nav-links {
+  margin-inline-start: 4%;
+  gap: clamp(16px, 2vw, 36px);
+}
+.home-page .locale,
+.subjects svg,
+.teach a,
+.home-page footer small {
+  margin-inline-start: auto;
+}
+.nav-links a:hover,
+.faq summary:hover {
+  color: var(--primary);
+}
+.intro {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+  align-items: center;
+  padding-block: 56px 64px;
+}
+.pitch {
+  grid-column: span 6;
+}
+.tag {
+  width: fit-content;
+  gap: 8px;
+  background: var(--mint);
+  color: var(--teal);
+  font-weight: 600;
+  font-size: 14px;
+  padding: 6px 14px;
+  border-radius: 32px;
+}
+.intro h1 {
+  font-size: clamp(44px, 4vw, 56px);
+  line-height: 1.31;
+  margin-block: 16px;
+}
+:lang(en) .intro h1 {
+  letter-spacing: -0.045em;
+  line-height: 1.18;
+}
+.intro em {
+  color: var(--primary);
+  font-style: normal;
+}
+.pitch > p {
+  font-size: 19px;
+  color: var(--body);
+  max-width: 490px;
+  line-height: 1.85;
+}
+.intro form {
+  background: white;
+  box-shadow: 0 8px 24px #1725540d;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 8px;
+  margin-top: 28px;
+  gap: 8px;
+}
+.intro label {
+  gap: 8px;
+  color: var(--primary);
+  padding-inline-start: 8px;
+}
+.intro form :is(input, select) {
+  border: none;
+  padding: 4px;
+  background: white;
+  border-radius: 8px;
+}
+.intro form input {
+  flex: 1;
+  width: 0;
+  border-inline-start: 1px solid var(--border);
+  border-radius: 0;
+  padding-inline: 16px;
+}
+.intro button {
+  white-space: nowrap;
+}
+.lesson-photo {
+  grid-column: 7/-1;
+  position: relative;
+  margin-inline: 10% 3%;
+  height: clamp(432px, 36vw, 510px);
+  isolation: isolate;
+}
+.lesson-photo img {
+  object-fit: cover;
+  object-position: 50% 32%;
+  border-radius: 32px;
+}
+.lesson-photo:before {
+  content: "";
+  position: absolute;
+  inset: 16px -16px -16px 16px;
+  background: var(--light);
+  border-radius: 32px;
+  transform: rotate(3deg);
+}
+.live,
+.float-time,
+.wave {
+  position: absolute;
+  font-weight: 700;
+}
+.live {
+  inset-block-start: 24px;
+  inset-inline-start: 24px;
+  color: white;
+  background: #0f172ade;
+  border-radius: 30px;
+  font-size: 14px;
+  padding: 6px 16px;
+  gap: 8px;
+}
+.live i {
+  width: 9px;
+  height: 9px;
+  background: var(--mint);
+  border-radius: 50%;
+}
+.float-time {
+  inset-inline-start: -9%;
+  bottom: 32px;
+  background: white;
+  padding: 16px 20px;
+  border-radius: 16px;
+  box-shadow: 0 8px 36px #0f172a20;
+}
+.float-time svg,
+.wave,
+.steps svg {
+  background: var(--light);
+  color: var(--primary);
+  width: 48px;
+  height: 48px;
+  padding: 11px;
+  border-radius: 14px;
+}
+.float-time small {
+  display: block;
+  color: var(--muted);
+  font-weight: 500;
+}
+.wave {
+  bottom: 32px;
+  inset-inline-end: 24px;
+  color: white;
+  background: var(--teal);
+  border-radius: 50%;
+}
+.home-page .wrap h2,
+.directory h2 {
+  font-size: clamp(24px, 2.2vw, 32px);
+  font-weight: 700;
+}
+.subjects,
+.steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(184px, 1fr));
+  gap: 16px;
+  margin-top: 24px;
+}
+.subjects a {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+  font-weight: 700;
+  gap: 12px;
+}
+.subjects a:hover {
+  border-color: var(--primary);
+}
+.subjects span {
+  background: var(--light);
+  color: var(--primary);
+  padding: 8px;
+  border-radius: 12px;
+  text-align: center;
+  min-width: 44px;
+}
+.subjects a:nth-child(even) span {
+  background: var(--mint);
+  color: var(--teal);
+}
+#languages {
+  padding-block: 12px 48px;
+}
+#how,
+.faq {
+  padding-block: 64px;
+}
+.steps h3 {
+  font-size: 20px;
+  margin-block: 16px 8px;
+}
+.steps p,
+.faq p,
+.home-page footer {
+  color: var(--body);
+}
+.why {
+  background: var(--mint);
+  color: var(--teal);
+}
+.why > div,
+.teach,
+.home-page > footer > div {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding-block: 36px;
+  font-weight: 600;
+}
+.why span {
+  gap: 8px;
+}
+.teach {
+  margin-top: 64px;
+  background: var(--light);
+  color: var(--primary);
+  padding: 36px;
+  border-radius: 20px;
+}
+.faq {
+  max-width: 840px;
+}
+.faq details {
+  padding-block: 18px;
+  border-bottom: 1px solid var(--border);
+}
+.faq summary {
+  justify-content: space-between;
+  cursor: pointer;
+  font-weight: 700;
+}
+.faq details[open] svg {
+  transform: rotate(45deg);
+}
+.faq p {
+  margin-top: 12px;
+}
+.home-page > footer {
+  border-top: 1px solid var(--border);
+}
+@media (max-width: 1100px) {
+  .nav-links {
+    margin: 0;
+    font-size: 13px;
+  }
+  .intro .btn {
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 1023px) {
+  .nav-links {
+    display: none;
+  }
+  .intro {
+    display: flex;
+    flex-direction: column;
+    gap: 36px;
+    max-width: 640px;
+  }
+  .lesson-photo {
+    width: 90%;
+    margin: auto;
+  }
+  .pitch {
+    width: 100%;
+  }
+  .home-page > header > nav {
+    gap: 8px;
+    min-height: 68px;
+  }
+  .float-time {
+    inset-inline-start: -5%;
+  }
+}
+@media (max-width: 639px) {
+  .home-page > header .brand {
+    font-size: 19px;
+    gap: 4px;
+  }
+  .brand svg {
+    width: 24px;
+  }
+  .home-page > header .locale svg {
+    display: none;
+  }
+  .home-page > header a.bg-ink {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+  .intro {
+    padding-block: 28px 40px;
+    gap: 24px;
+  }
+  .intro h1 {
+    font-size: clamp(32px, 9vw, 36px);
+  }
+  .pitch > p {
+    font-size: 16px;
+  }
+  .intro form {
+    flex-wrap: wrap;
+    margin-top: 20px;
+  }
+  .intro button {
+    width: 100%;
+  }
+  .lesson-photo {
+    height: 290px;
+    width: 94%;
+  }
+  .lesson-photo img {
+    border-radius: 20px;
+    object-position: center 26%;
+  }
+  .float-time {
+    font-size: 14px;
+    padding: 10px;
+    gap: 8px;
+    bottom: 12px;
+  }
+  .wave {
+    bottom: 12px;
+  }
+  .subjects {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .subjects a {
+    padding: 10px;
+    gap: 6px;
+    font-size: 14px;
+  }
+  .subjects svg {
+    display: none;
+  }
+  .teach {
+    padding: 24px;
+  }
+  .teach a {
+    margin: 0;
+  }
+  .steps {
+    grid-template-columns: 1fr;
+  }
+  .home-page > footer > div {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}

@@ -5,10 +5,10 @@ export default {
   theme: {
     extend: {
       colors: {
-        ink: "#17324d",
-        coral: "#ff6b5e",
-        sand: "#fff8ed",
-        teal: "#177e89",
+        ink: "#0F172A",
+        coral: "#4338CA",
+        sand: "#F8FAFC",
+        teal: "#0F766E",
       },
       boxShadow: { card: "0 18px 60px rgba(23, 50, 77, 0.12)" },
     },

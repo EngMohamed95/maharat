@@ -1,4 +1,5 @@
 "use client";
+import { Brand, Language, useText } from "./ui";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -10,9 +11,15 @@ import { TutorExplorer } from "./tutor-explorer";
 
 /** Tutor directory inside the student dashboard, so booking never leaves it. */
 export function StudentTutorDirectory() {
+  const tx = useText();
   const { account } = useAccount();
   return (
-    <DashboardShell role="student" title="احجز درسًا" subtitle="اختر المعلّم والكورس، ثم الموعد المناسب لك." user={account}>
+    <DashboardShell
+      role="student"
+      title={tx("احجز درسًا", "Book a lesson")}
+      subtitle={tx("اختر المعلّم والكورس، ثم الموعد المناسب لك.", "Pick a tutor and course, then choose a time.")}
+      user={account}
+    >
       <TutorExplorer base="/student/book/" embedded />
     </DashboardShell>
   );
@@ -20,10 +27,18 @@ export function StudentTutorDirectory() {
 
 /** One tutor's profile and booking form inside the student dashboard. */
 export function StudentBookTutor({ id, course }: { id: string; course?: string }) {
+  const tx = useText();
   const { account } = useAccount();
   return (
-    <DashboardShell role="student" title="حجز درس" subtitle="اختر الكورس والمدة والموعد ثم أكّد الحجز." user={account}>
-      <Link href="/student/book" className="mb-5 inline-block font-bold text-teal">→ كل المعلّمين</Link>
+    <DashboardShell
+      role="student"
+      title={tx("حجز درس", "Book a lesson")}
+      subtitle={tx("اختر الكورس والمدة والموعد ثم أكّد الحجز.", "Select course, length and time, then confirm.")}
+      user={account}
+    >
+      <Link href="/student/book" className="mb-5 inline-block font-bold text-teal">
+        {tx("→ كل المعلّمين", "← All tutors")}
+      </Link>
       <BookingForm key={id + course} id={id} initialCourse={course} directory="/student/book" />
     </DashboardShell>
   );
@@ -34,24 +49,48 @@ export function StudentBookTutor({ id, course }: { id: string; course?: string }
  * booking inside the student dashboard, and other signed-in accounts see it inside their own dashboard.
  */
 export function TutorPageRoute({ id, course }: { id: string; course?: string }) {
+  const tx = useText();
   const { account } = useAccount();
   const router = useRouter();
   const student = account?.roles.includes("STUDENT");
   useEffect(() => {
-    if (student) router.replace("/student/book/" + id + (course ? "?course=" + encodeURIComponent(course) : "") + location.hash);
+    if (student)
+      router.replace(
+        "/student/book/" + id + (course ? "?course=" + encodeURIComponent(course) : "") + location.hash,
+      );
   }, [student, id, course, router]);
 
-  if (account === undefined || student) return <p className="mt-20 text-center text-ink/60">جارٍ التحميل…</p>;
+  if (account === undefined || student)
+    return <p className="mt-20 text-center text-ink/60">{tx("جارٍ التحميل…", "Loading…")}</p>;
   const form = <BookingForm key={id + course} id={id} initialCourse={course} />;
   if (account) {
-    return <DashboardShell role={dashboardRole(account)} title="ملف المعلّم" subtitle="الحجز متاح بحساب طالب." user={account}>{form}</DashboardShell>;
+    return (
+      <DashboardShell
+        role={dashboardRole(account)}
+        title={tx("ملف المعلّم", "Tutor profile")}
+        subtitle={tx("الحجز متاح بحساب طالب.", "A student account is required.")}
+        user={account}
+      >
+        {form}
+      </DashboardShell>
+    );
   }
   return <PublicFrame>{form}</PublicFrame>;
 }
 
 function PublicFrame({ children }: { children: ReactNode }) {
-  return <main dir="rtl" className="mx-auto min-h-screen max-w-5xl px-4 py-10">
-    <div className="mb-8 flex items-center justify-between"><Link href="/#tutors" className="font-bold text-teal">→ كل المعلّمين</Link><AccountMenu/></div>
-    {children}
-  </main>;
+  const tx = useText();
+  return (
+    <main className="mx-auto min-h-screen max-w-6xl px-4 py-4">
+      <div className="profile-nav">
+        <Brand />
+        <Link href="/#tutors" className="font-bold text-teal">
+          {tx("→ كل المعلّمين", "← All tutors")}
+        </Link>
+        <Language />
+        <AccountMenu />
+      </div>
+      {children}
+    </main>
+  );
 }

@@ -1,41 +1,236 @@
-import { AccountMenu, GuestOnly } from "../components/account";
-import { MobileMenu } from "../components/mobile-menu";
+﻿"use client";
 import Image from "next/image";
 import Link from "next/link";
-import { TutorExplorer } from "../components/tutor-explorer";
+import {
+  CalendarCheck,
+  Search,
+  Video,
+  Users,
+  Check,
+  Languages,
+  ArrowUpRight,
+  AudioLines,
+  BookOpenCheck,
+  Plus,
+} from "lucide-react";
+import { AccountMenu, GuestOnly } from "../components/account";
+import { Brand, Language, useText } from "../components/ui";
+import { MobileMenu } from "../components/mobile-menu";
+import { TutorExplorer, useTutors } from "../components/tutor-explorer";
 import { GroupCoursesSection } from "../components/group-courses";
-
-const languages = [
-  { code: "EN", name: "الإنجليزية", color: "bg-[#e9f7f4] text-teal" },
-  { code: "AR", name: "العربية", color: "bg-[#fff0ed] text-coral" },
-  { code: "FR", name: "الفرنسية", color: "bg-[#eef2ff] text-indigo-700" },
-  { code: "ES", name: "الإسبانية", color: "bg-orange-50 text-orange-700" },
-  { code: "DE", name: "الألمانية", color: "bg-amber-50 text-amber-700" },
-];
-
-const testimonials = [
-  { quote: "وجدت معلّمة تفهم هدفي من أول درس. أصبحت أتحدث بثقة في اجتماعات العمل.", name: "ريم عبد الله", goal: "تتعلم الإنجليزية" },
-  { quote: "الحجز بسيط والمواعيد واضحة، والأهم أن خطة الدروس مصممة حسب مستواي فعلًا.", name: "أحمد سمير", goal: "يتعلم الألمانية" },
-  { quote: "المنصة مريحة بالعربية، ومتابعة تقدمي من لوحة الطالب شجعتني على الاستمرار.", name: "نور خالد", goal: "تتعلم الفرنسية" },
-];
+import "./home.css";
 
 export default function Home() {
-  return <main dir="rtl" className="home-page min-h-screen overflow-x-clip bg-sand text-ink">
-    <header className="sticky top-0 z-40 border-b border-ink/8 bg-sand/90 backdrop-blur-xl"><nav className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2 sm:px-8 lg:py-4"><MobileMenu/><Link dir="ltr" href="/" className="ml-auto text-lg font-black tracking-tight sm:text-2xl lg:ml-0">MAHARAT<span className="text-coral">.</span></Link><div className="hidden items-center gap-7 text-sm font-bold lg:flex"><a href="#tutors">ابحث عن معلّم</a><a href="#groups">كورسات جماعية</a><a href="#languages">اللغات</a><a href="#how">كيف تعمل؟</a><GuestOnly><Link href="/register?kind=tutor">انضم كمعلّم</Link></GuestOnly></div><AccountMenu/></nav></header>
-    <section className="home-hero relative mx-auto grid max-w-6xl gap-12 px-5 pb-20 pt-16 sm:px-8 lg:grid-cols-[1.05fr_.95fr] lg:items-center lg:pb-28 lg:pt-24"><div className="relative z-10"><span className="inline-flex rounded-full bg-white px-4 py-2 text-xs font-black text-teal shadow-sm">✦ تعلّم فردي يصنع فرقًا حقيقيًا</span><h1 className="mt-4 max-w-2xl font-extrabold">تعلّم بطريقتك،<br/><span className="text-coral">وتقدّم بثقة.</span></h1><p className="mt-3 max-w-xl text-balance text-lg leading-9 text-ink/75">دروس فردية مباشرة مع معلّمين محترفين، تختارهم حسب هدفك ووقتك وميزانيتك.</p><form action="/#tutors" method="get" className="mt-8 flex max-w-xl flex-col gap-3 rounded-[1.5rem] bg-white p-3 shadow-card sm:flex-row">
-      <select name="language" aria-label="اللغة التي تريد تعلمها" className="min-w-0 flex-1 rounded-xl bg-[#f6f7f9] px-4 py-4 font-bold">
-        <option value="all">كل اللغات</option>
-        {languages.map(l=><option key={l.code} value={l.code.toLowerCase()}>{l.name}</option>)}
-      </select>
-      <button className="rounded-xl bg-coral px-7 py-4 font-black text-ink">اعثر على معلّم</button>
-    </form><div className="mt-6 flex flex-wrap items-center gap-5 text-xs font-bold text-ink/45"><span>✓ معلّمون موثّقون</span><span>✓ مواعيد مرنة</span><span>✓ دفع تجريبي آمن</span></div></div><div className="relative mx-auto w-full max-w-lg"><div className="absolute -right-10 -top-10 h-52 w-52 rounded-full bg-coral/15 blur-2xl"/><div className="hero-photo relative aspect-[4/4.5] overflow-hidden rounded-[3rem] bg-teal p-6 shadow-card"><Image src="/lesson.png" alt="معلّمة تقدّم درسًا فرديًا عبر الإنترنت" fill priority sizes="(max-width: 768px) 95vw, 510px" className="object-cover"/><span className="absolute bottom-6 right-6 rounded-full bg-white px-5 py-3 text-sm font-black shadow-card">✦ دروس فردية أونلاين</span></div></div></section>
-    <div className="border-y border-ink/8 bg-white"><div className="mx-auto grid max-w-6xl grid-cols-2 gap-6 px-5 py-8 text-center sm:grid-cols-4 sm:px-8"><div><p className="text-2xl font-black">+25K</p><p className="text-xs text-ink/45">متعلم نشط</p></div><div><p className="text-2xl font-black">+1,200</p><p className="text-xs text-ink/45">معلّم محترف</p></div><div><p className="text-2xl font-black">4.9/5</p><p className="text-xs text-ink/45">متوسط التقييم</p></div><div><p className="text-2xl font-black">32</p><p className="text-xs text-ink/45">لغة متاحة</p></div></div></div>
-    <TutorExplorer />
-    <GroupCoursesSection />
-    <section id="languages" className="bg-white py-20"><div className="mx-auto max-w-6xl px-5 sm:px-8"><div className="text-center"><p className="text-sm font-black text-coral">اختر لغتك القادمة</p><h2 className="mt-2 text-3xl font-black sm:text-4xl">لغات تفتح لك العالم</h2></div><div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">{languages.map((language) => <a href={"/?language=" + language.code.toLowerCase() + "#tutors"} key={language.code} className="rounded-3xl border border-ink/8 p-5 transition hover:-translate-y-1 hover:shadow-card"><div className={`grid h-14 w-14 place-items-center rounded-2xl font-black ${language.color}`}>{language.code}</div><h3 className="mt-5 text-xl font-black">{language.name}</h3><p className="mt-1 text-sm text-ink/45">عرض المعلّمين ←</p></a>)}</div></div></section>
-    <section id="how" className="mx-auto max-w-6xl px-5 py-20 sm:px-8"><div className="grid gap-12 lg:grid-cols-[.8fr_1.2fr] lg:items-center"><div><p className="text-sm font-black text-coral">ثلاث خطوات بسيطة</p><h2 className="mt-2 text-4xl font-black leading-tight">من هدفك إلى أول درس في دقائق.</h2><p className="mt-4 leading-7 text-ink/55">اختر المعلّم المناسب واحجز موعدك، وسنتولى تنظيم تجربتك التعليمية.</p><Link href="/#tutors" className="mt-7 inline-flex rounded-full bg-ink px-6 py-3 font-black text-white">احجز أول درس</Link></div><div className="grid gap-4">{[["01","حدّد هدفك","اختر اللغة والمهارة والميزانية التي تناسبك."],["02","قارن المعلّمين","راجع الملفات والتخصصات والتقييمات المتاحة."],["03","احجز وابدأ","اختر وقتك وابدأ رحلة تعلم منظمة وواضحة."]].map(([number,title,body]) => <article key={number} className="flex gap-5 rounded-3xl bg-white p-6 shadow-sm"><span className="text-3xl font-black text-coral/35">{number}</span><div><h3 className="text-lg font-black">{title}</h3><p className="mt-1 text-sm leading-6 text-ink/50">{body}</p></div></article>)}</div></div></section>
-    <section className="bg-ink py-20 text-white"><div className="mx-auto max-w-6xl px-5 sm:px-8"><div className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-sm font-black text-coral">قصص من مجتمعنا</p><h2 className="mt-2 text-3xl font-black sm:text-4xl">نتائج يشعر بها المتعلمون</h2></div><p className="text-sm text-white/50">تقييمات تجريبية للعرض المحلي</p></div><div className="mt-10 grid gap-5 md:grid-cols-3">{testimonials.map((item) => <blockquote key={item.name} className="rounded-3xl bg-white/[.07] p-6"><p className="text-lg leading-8">“{item.quote}”</p><footer className="mt-6 border-t border-white/10 pt-4"><p className="font-black">{item.name}</p><p className="mt-1 text-xs text-white/45">{item.goal}</p></footer></blockquote>)}</div></div></section>
-    <GuestOnly><section className="mx-auto max-w-6xl px-5 py-20 sm:px-8"><div className="relative overflow-hidden rounded-[3rem] bg-coral px-7 py-14 text-center text-white sm:px-16"><div className="absolute -left-10 -top-20 h-64 w-64 rounded-full bg-white/10"/><h2 className="relative text-3xl font-black sm:text-5xl">جاهز لتبدأ رحلة مختلفة؟</h2><p className="relative mx-auto mt-4 max-w-xl text-white/75">أنشئ حسابك واختر معلّمك وموعدك المناسب.</p><div className="relative mt-7 flex flex-wrap justify-center gap-3"><Link href="/login" className="rounded-full bg-white px-7 py-3 font-black text-ink">تسجيل الدخول</Link><Link href="/register?kind=tutor" className="rounded-full border border-white/30 px-7 py-3 font-black">انضم كمعلّم</Link></div></div></section></GuestOnly>
-    <footer className="border-t border-ink/10 bg-white"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-5 px-5 py-8 sm:px-8"><Link href="/" className="text-xl font-black">MAHARAT<span className="text-coral">.</span></Link><div className="flex flex-wrap gap-5 text-xs font-bold text-ink/45"><Link href="/student">لوحة الطالب</Link><Link href="/tutor">لوحة المعلّم</Link><Link href="/admin">لوحة الإدارة</Link><a href={process.env.NODE_ENV === "production" ? "/api/docs" : "http://localhost:4000/api/docs"}>توثيق API</a></div><p className="text-xs text-ink/35">© 2026 Maharat</p></div></footer>
-  </main>;
+  const t = useText(),
+    directory = useTutors();
+  const { languages } = directory;
+  const explore = t("استكشف المدرّسين", "Explore tutors"),
+    how = t("كيف تعمل المنصة؟", "How it works"),
+    join = t("انضم كمدرّس", "Become a tutor"),
+    groups = t("كورسات جماعية", "Group courses");
+  const steps = [
+    [
+      t("اختار المدرّس", "Find your tutor"),
+      t("قارن التخصصات والأسعار واقرأ نبذة كل مدرّس.", "Compare subjects, prices and teaching styles."),
+    ],
+    [
+      t("احجز الوقت المناسب", "Pick a time"),
+      t("حدّد مدة الدرس واختار موعدك من الأوقات المتاحة.", "Choose a lesson length and an available time."),
+    ],
+    [
+      t("ابدأ الدرس", "Join your lesson"),
+      t(
+        "افتح تفاصيل الدرس من لوحة الطالب وادخل الفصل.",
+        "Open the lesson in your dashboard to enter the classroom.",
+      ),
+    ],
+  ];
+  const faq = [
+    [
+      t("إزاي أختار المدرّس؟", "How do I choose a tutor?"),
+      t(
+        "ابحث باللغة أو اسم الكورس، وافتح الملف لمراجعة الخبرة والسعر والمواعيد.",
+        "Search by language or course and open a profile to review experience, prices and times.",
+      ),
+    ],
+    [
+      t("مدة الدرس الفردي قد إيه؟", "How long is a private lesson?"),
+      t(
+        "اختار ٣٠ أو ٦٠ أو ٩٠ دقيقة. السعر بيتحدّث حسب المدة قبل ما تأكّد.",
+        "Choose 30, 60 or 90 minutes. The total updates before you confirm.",
+      ),
+    ],
+    [
+      t("هلاقي دروسي فين؟", "Where can I see my lessons?"),
+      t(
+        "بعد تسجيل الدخول افتح حجوزاتي ومواعيدي من لوحة الطالب.",
+        "Sign in and open Bookings in your student dashboard.",
+      ),
+    ],
+  ];
+  return (
+    <main className="home-page">
+      <header>
+        <nav className="wrap">
+          <MobileMenu />
+          <Brand />
+          <div className="nav-links">
+            <a href="#tutors">{explore}</a>
+            <a href="#groups">{groups}</a>
+            <a href="#how">{how}</a>
+            <GuestOnly>
+              <Link href="/register?kind=tutor">{join}</Link>
+            </GuestOnly>
+          </div>
+          <Language />
+          <AccountMenu />
+        </nav>
+      </header>
+      <section className="intro wrap">
+        <div className="pitch">
+          <span className="tag">
+            <Video size={18} />
+            {t("دروس فردية مباشرة أونلاين", "Live one-to-one lessons")}
+          </span>
+          <h1>
+            {t("اتعلّم مع المدرّس", "The right tutor,")}
+            <br />
+            <em>{t("المناسب ليك،", "at the right time")}</em>
+            <br />
+            {t("في الوقت اللي يناسبك.", "for you.")}
+          </h1>
+          <p>
+            {t(
+              "اختار مدرّسك حسب هدفك وميزانيتك، واحجز درس فردي أونلاين في الميعاد اللي تختاره.",
+              "Find a tutor who fits your goals and budget. Book a private online lesson on your schedule.",
+            )}
+          </p>
+          <form action="/#tutors" method="get">
+            <label>
+              <Languages size={21} />
+              <select name="language" aria-label={t("اختار اللغة", "Choose language")}>
+                <option value="all">{t("كل اللغات", "All languages")}</option>
+                {languages.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {t(l.nameAr, l.nameEn)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <input
+              name="q"
+              aria-label={t("التخصص", "Subject")}
+              placeholder={t("مادة أو تخصص", "Subject or skill")}
+            />
+            <button className="btn">
+              <Search size={19} />
+              {t("ابحث عن مدرّس", "Find a tutor")}
+            </button>
+          </form>
+        </div>
+        <div className="lesson-photo">
+          <Image
+            src="/lesson.png"
+            fill
+            loading="eager"
+            fetchPriority="high"
+            sizes="(min-width:1024px) 520px, 92vw"
+            alt={t("مدرّسة أثناء درس أونلاين", "Tutor teaching an online lesson")}
+          />
+          <span className="live">
+            <i />
+            {t("درس مباشر", "Live lesson")}
+          </span>
+          <div className="float-time">
+            <CalendarCheck />
+            <div>
+              {t("مواعيد مرنة", "Flexible scheduling")}
+              <small>{t("٣٠، ٦٠ أو ٩٠ دقيقة", "30, 60 or 90 minutes")}</small>
+            </div>
+          </div>
+          <AudioLines className="wave" />
+        </div>
+      </section>
+      {languages.length > 0 && (
+        <section id="languages" className="wrap">
+          <h2>{t("اختار لغة تتعلّمها", "Choose a language")}</h2>
+          <div className="subjects">
+            {languages.map((l) => (
+              <a key={l.code} href={"/?language=" + encodeURIComponent(l.code) + "#tutors"}>
+                <span>{l.code.toUpperCase()}</span>
+                {t(l.nameAr, l.nameEn)}
+                <ArrowUpRight size={18} />
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
+      <TutorExplorer directory={directory} />
+      <GroupCoursesSection />
+      <section className="wrap" id="how">
+        <h2>{how}</h2>
+        <div className="steps">
+          {steps.map(([title, desc], i) => {
+            const Icon = [Users, CalendarCheck, Video][i];
+            return (
+              <article key={title} className="card">
+                <Icon />
+                <h3>
+                  {i + 1}. {title}
+                </h3>
+                <p>{desc}</p>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+      <section className="why">
+        <div className="wrap">
+          <h2>{t("ليه مهارات؟", "Why Maharat?")}</h2>
+          {[
+            t("درس مخصص ليك", "Personal attention"),
+            t("مواعيد مرنة", "Flexible times"),
+            t("اختيار المدرّس", "Tutor choice"),
+            t("فصل أونلاين", "Online classroom"),
+          ].map((x) => (
+            <span key={x}>
+              <Check />
+              {x}
+            </span>
+          ))}
+        </div>
+      </section>
+      <GuestOnly>
+        <section className="wrap teach">
+          <BookOpenCheck size={40} />
+          <h2>{t("شارك خبرتك ودرّس مع مهارات", "Share your expertise on Maharat")}</h2>
+          <Link className="btn" href="/register?kind=tutor">
+            {join}
+          </Link>
+        </section>
+      </GuestOnly>
+      <section className="wrap faq">
+        <h2>{t("أسئلة شائعة", "Common questions")}</h2>
+        {faq.map(([q, a]) => (
+          <details key={q}>
+            <summary>
+              {q}
+              <Plus size={20} />
+            </summary>
+            <p>{a}</p>
+          </details>
+        ))}
+      </section>
+      <footer>
+        <div className="wrap">
+          <Brand />
+          <a href="#tutors">{explore}</a>
+          <a href="#groups">{groups}</a>
+          <a href="#how">{how}</a>
+          <Link href="/login">{t("تسجيل الدخول", "Log in")}</Link>
+          <small>© 2026 Maharat</small>
+        </div>
+      </footer>
+    </main>
+  );
 }
