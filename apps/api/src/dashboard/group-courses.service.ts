@@ -92,7 +92,6 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
       const minutes = (s.endsAt.getTime() - s.startsAt.getTime()) / 60_000;
       if (!Number.isInteger(minutes) || minutes < 30 || minutes > 240) throw new BadRequestException("Each session must last 30 to 240 whole minutes");
       if (s.startsAt.getTime() <= now) throw new BadRequestException("Sessions must start in the future");
-      if (process.env.NODE_ENV !== "development" && s.startsAt.getTime() <= now + 60 * 60_000) throw new BadRequestException("Sessions must start at least one hour from now");
       if (index && sessions[index - 1].endsAt > s.startsAt) throw new BadRequestException("Sessions must not overlap");
     }
     const profile = await this.db.tutorProfile.findUnique({ where: { userId: tutor.id }, select: { status: true, currency: true } });
@@ -111,7 +110,7 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
           description: input.description,
           kind: "GROUP",
           capacity: input.capacity,
-          priceMinor: input.priceMinor,
+          priceMinor: 0,
           currency: profile.currency,
           sessions: { create: sessions },
         },
@@ -141,17 +140,16 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
         throw new ConflictException("A session overlaps one of your lessons or courses");
       }
 
-      const priceMinor = course.priceMinor!;
-      const platformFeeMinor = Math.round((priceMinor * COMMISSION_BASIS_POINTS) / 10_000);
       const now = new Date();
       const seat = {
         status: "ACTIVE" as const,
-        priceMinor,
+        priceMinor: 0,
         currency: course.currency!,
-        commissionBasisPoints: COMMISSION_BASIS_POINTS,
-        platformFeeMinor,
-        tutorEarningsMinor: priceMinor - platformFeeMinor,
-        paymentReference: `mock_course_${randomUUID()}`,
+        commissionBasisPoints: 0,
+        platformFeeMinor: 0,
+        tutorEarningsMinor: 0,
+        // Legacy schema requires a unique reference and timestamp even for free seats.
+        paymentReference: `free_course_${randomUUID()}`,
         paidAt: now,
         refundedAt: null,
         cancelledAt: null,
@@ -174,9 +172,10 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
       const course = await this.lockGroupCourse(tx, courseId);
       if (course.status !== "OPEN") throw new ConflictException("You can only withdraw before the course starts");
       const now = new Date();
+      const seat = await tx.courseEnrollment.findUnique({ where: { courseId_studentId: { courseId, studentId: student.id } } });
       const updated = await tx.courseEnrollment.updateMany({
         where: { courseId, studentId: student.id, status: "ACTIVE" },
-        data: { status: "CANCELLED", cancelledAt: now, refundedAt: now, cancellationReason: "انسحب الطالب قبل بدء الكورس" },
+        data: { status: "CANCELLED", cancelledAt: now, refundedAt: seat?.priceMinor ? now : null, cancellationReason: "انسحب الطالب قبل بدء الكورس" },
       });
       if (updated.count !== 1) throw new NotFoundException("You are not enrolled in this course");
       await tx.auditLog.create({ data: { actorId: student.id, action: "course.withdrawn", resourceType: "Course", resourceId: courseId } });
@@ -213,7 +212,10 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
       data: { status: "CANCELLED", cancelledAt: now, cancellationReason: reason },
     });
     if (updated.count !== 1) throw new ConflictException("This course is already cancelled");
-    // Development mock: every paid seat is refunded in full.
+    await tx.courseEnrollment.updateMany({
+      where: { courseId, status: "ACTIVE", priceMinor: 0 },
+      data: { status: "CANCELLED", cancelledAt: now, cancellationReason: reason },
+    });
     const refunded = await tx.courseEnrollment.updateMany({
       where: { courseId, status: "ACTIVE" },
       data: { status: "CANCELLED", cancelledAt: now, refundedAt: now, cancellationReason: reason },

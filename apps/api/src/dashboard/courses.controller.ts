@@ -104,7 +104,7 @@ export class CoursesController {
     };
     return rows
       .filter((row)=>row.sessions.length)
-      .map(({_count,...row})=>({...row,seatsTaken:_count.enrollments}))
+      .map(({_count,...row})=>({...row,priceMinor:0,seatsTaken:_count.enrollments}))
       .sort((a,b)=>startTime(a.sessions[0])-startTime(b.sessions[0]));
   }
 

@@ -1,3 +1,4 @@
+import { freeSeat } from "./free-seat";
 import { Body, Controller, Get, Injectable, NotFoundException, Param, ParseUUIDPipe, Post } from "@nestjs/common";
 import { IsIn, IsString, Matches, MaxLength } from "class-validator";
 import { randomUUID } from "node:crypto";
@@ -59,7 +60,7 @@ export class CourseChatController {
     if(course.tutorId===user.id) return true;
     const seat=course.enrollments[0];
     if(!seat || seat.status!=="ACTIVE" || seat.refundedAt || seat.cancelledAt) throw new NotFoundException();
-    const free=course.priceMinor===0 && seat.priceMinor===0;
+    const free=freeSeat(course.priceMinor, seat);
     const paid=course.priceMinor!==null && course.priceMinor>0 && seat.priceMinor===course.priceMinor &&
       seat.paidAt.getTime()<=Date.now() && (process.env.NODE_ENV==="development" || !/^mock/i.test(seat.paymentReference));
     if(!free && !paid) throw new NotFoundException();

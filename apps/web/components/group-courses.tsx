@@ -191,7 +191,6 @@ const newDraft = (): DraftSession => ({ key: ++draftKey, at: "", minutes: 60 });
 export function GroupCourseForm({ onCreated }: { onCreated: () => void }) {
   const tx = useText();
   const [sessions, setSessions] = useState<DraftSession[]>(() => [newDraft()]);
-  const [currency, setCurrency] = useState<string>();
   const [approved, setApproved] = useState<boolean>();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -199,10 +198,9 @@ export function GroupCourseForm({ onCreated }: { onCreated: () => void }) {
   useEffect(() => {
     apiGet<{ stats: { currency: string | null; profileStatus: string | null } }>("/dashboard/summary?view=tutor")
       .then((d) => {
-        setCurrency(d.stats.currency ?? "USD");
         setApproved(d.stats.profileStatus === "APPROVED");
       })
-      .catch(() => setCurrency("USD"));
+      .catch(() => setError(tx("تعذّر تحميل بيانات المعلم.", "Could not load tutor details.")));
   }, []);
 
   const update = (key: number, patch: Partial<DraftSession>) =>
@@ -212,20 +210,12 @@ export function GroupCourseForm({ onCreated }: { onCreated: () => void }) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     setError("");
-    const price = Number(data.get("price"));
     const capacity = Number(data.get("capacity"));
     const parsed = sessions.map((s) => ({ start: new Date(s.at), minutes: s.minutes }));
     if (parsed.some((s) => Number.isNaN(s.start.getTime())))
       return setError(tx("حدّد تاريخ ووقت كل حصة.", "Set a date and time for each session."));
     if (parsed.some((s) => s.start.getTime() <= Date.now()))
       return setError(tx("اختار ميعاد بعد الوقت الحالي لكل حصة.", "Choose a future time for each session."));
-    if (
-      process.env.NODE_ENV !== "development" &&
-      parsed.some((s) => s.start.getTime() <= Date.now() + 60 * 60_000)
-    )
-      return setError(
-        tx("كل الحصص لازم تبدأ بعد ساعة على الأقل من الآن.", "Sessions must start at least an hour from now."),
-      );
     parsed.sort((a, b) => a.start.getTime() - b.start.getTime());
     for (let i = 1; i < parsed.length; i++) {
       if (parsed[i - 1].start.getTime() + parsed[i - 1].minutes * 60_000 > parsed[i].start.getTime())
@@ -238,7 +228,7 @@ export function GroupCourseForm({ onCreated }: { onCreated: () => void }) {
         title: String(data.get("title")).trim(),
         description: String(data.get("description") ?? ""),
         capacity,
-        priceMinor: Math.round(price * 100),
+        priceMinor: 0,
         sessions: parsed.map((s) => ({
           startsAt: s.start.toISOString(),
           endsAt: new Date(s.start.getTime() + s.minutes * 60_000).toISOString(),
@@ -311,21 +301,7 @@ export function GroupCourseForm({ onCreated }: { onCreated: () => void }) {
             required
           />
         </label>
-        <label>
-          {tx("سعر الكورس للطالب (", "Price per student (")}
-          {currency ?? "…"})
-          <input
-            className={field}
-            name="price"
-            type="number"
-            min={0}
-            max={100000}
-            step="0.01"
-            defaultValue={50}
-            required
-            dir="ltr"
-          />
-        </label>
+        <p className="self-center font-bold text-teal">{tx("الاشتراك مجاني حاليًا", "Enrollment is currently free")}</p>
       </div>
       <fieldset className="grid min-w-0 gap-2">
         <legend className="mb-2">
@@ -381,8 +357,8 @@ export function GroupCourseForm({ onCreated }: { onCreated: () => void }) {
       </fieldset>
       <p className="font-normal leading-7 text-ink/70">
         {tx(
-          "الكورس هيظهر في الصفحة الرئيسية. كل طالب يدفع وقت الاشتراك، وأول ما العدد يكتمل الكورس يبدأ تلقائيًا. قبل أول حصة تقدر تبدأ بالعدد الموجود أو تلغي الكورس، ولو ما قررتش لحد أول حصة الكورس يتلغى ويرجع المبلغ للطلاب.",
-          "Published on the homepage. Students pay when joining. The course starts automatically when full. Until the first session, you can start with current enrollment or cancel. Without a decision by then, the course is cancelled and students refunded.",
+          "بعد انضمام أول طالب، تقدر تبدأ الكورس فورًا من كورساتي. فصل الفيديو متاح لمعلم وطالب واحد. لو العدد ما اكتملش، ابدأ قبل أول حصة عشان الكورس ما يتلغيش.",
+          "Start from My courses as soon as one student joins. Video supports one tutor and one student. If the group is not full, start before the first session to avoid cancellation.",
         )}
       </p>
       {error && (
@@ -409,8 +385,7 @@ export function TeachingGroupCard({ course, onChange }: { course: TeachingGroupC
       action === "start"
         ? `${tx("هتبدأ الكورس بـ ", "Start with ")}${taken}${tx(" طالب بدل ", " students instead of ")}${course.capacity}${tx("، والاشتراك هيتقفل. متأكد؟", "and close enrollment?")}`
         : tx(
-            "هيتلغى الكورس ويرجع المبلغ كامل لكل الطلاب المشتركين. متأكد؟",
-            "Cancel course and refund all students?",
+            "متأكد من إلغاء الكورس؟", "Cancel this course?",
           );
     if (!window.confirm(question)) return;
     setBusy(true);
@@ -436,7 +411,7 @@ export function TeachingGroupCard({ course, onChange }: { course: TeachingGroupC
       </div>
       {course.description && <p className="mt-1 whitespace-pre-wrap text-sm text-ink/70">{course.description}</p>}
       <p className="mt-3 text-sm font-bold">
-        {formatMoney(course.priceMinor ?? 0, course.currency ?? "USD")}
+        {tx("مجاني", "Free")}
         {tx(" للطالب · ", " per student · ")}
         {course.sessions.length}
         {tx(" حصة", " sessions")}
@@ -477,12 +452,12 @@ export function TeachingGroupCard({ course, onChange }: { course: TeachingGroupC
         ) : (
           <p className="text-sm text-ink/60">
             {course.status === "CANCELLED"
-              ? tx("تم رد المبلغ لكل الطلاب.", "All students refunded.")
+              ? tx("تم إلغاء الكورس.", "Course cancelled.")
               : tx("لا يوجد طلاب مشتركين حتى الآن.", "No students enrolled yet.")}
           </p>
         )}
       </div>
-      {course.status==="STARTED" && course.priceMinor===0 && course.enrollments.length===1 && <Link href={"/live/"+course.id} className="mt-4 inline-block rounded-xl bg-teal px-5 py-3 font-bold text-white">دخول فصل الفيديو</Link>}
+      {course.status==="STARTED" && course.enrollments.length===1 && <LiveButton id={course.id}/>}
       {course.status !== "CANCELLED" && <CourseChat id={course.id} />}
       {beforeFirst && course.status !== "CANCELLED" && (
         <div className="mt-4 flex flex-wrap gap-2">
@@ -500,7 +475,7 @@ export function TeachingGroupCard({ course, onChange }: { course: TeachingGroupC
             onClick={() => act("cancel")}
             className="rounded-xl border border-rose-300 px-4 py-2 text-sm font-bold text-rose-700"
           >
-            {tx("إلغاء الكورس ورد المبالغ", "Cancel and refund")}
+            {tx("إلغاء الكورس", "Cancel course")}
           </button>
         </div>
       )}
@@ -531,7 +506,7 @@ export function LearningGroupCard({ course, onChange }: { course: LearningGroupC
           : tx("في انتظار اكتمال المجموعة", "Waiting for more students");
 
   async function withdraw() {
-    if (!window.confirm(tx("هتنسحب من الكورس ويرجع لك المبلغ كامل. متأكد؟", "Withdraw for a full refund?")))
+    if (!window.confirm(tx("متأكد من الانسحاب من الكورس؟", "Withdraw from this course?")))
       return;
     setBusy(true);
     setError("");
@@ -560,7 +535,7 @@ export function LearningGroupCard({ course, onChange }: { course: LearningGroupC
       </div>
       <p className="mt-1 font-bold text-teal">{course.tutor?.displayName}</p>
       <p className="mt-2 text-sm font-bold">{label}</p>
-      {seat && (
+      {seat?.priceMinor === 0 ? <p className="text-teal">{tx("اشتراك مجاني", "Free enrollment")}</p> : seat && (
         <p className="mt-1 text-sm text-ink/70">
           {tx(" دفعت ", " Paid ")}
           {formatMoney(seat.priceMinor, seat.currency)}
@@ -574,7 +549,7 @@ export function LearningGroupCard({ course, onChange }: { course: LearningGroupC
         </p>
       )}
       <SessionList sessions={course.sessions} />
-      {course.status==="STARTED" && course.priceMinor===0 && seat?.status==="ACTIVE" && <LiveButton id={course.id}/>}
+      {course.status==="STARTED" && seat?.status==="ACTIVE" && <LiveButton id={course.id}/>}
       {course.status !== "CANCELLED" && seat?.status === "ACTIVE" && <CourseChat id={course.id} />}
       {course.status === "OPEN" && !withdrawn && (
         <button
@@ -582,7 +557,7 @@ export function LearningGroupCard({ course, onChange }: { course: LearningGroupC
           onClick={withdraw}
           className="mt-3 rounded-xl border border-rose-300 px-4 py-2 text-sm font-bold text-rose-700"
         >
-          {tx("انسحاب واسترداد المبلغ", "Withdraw and refund")}
+          {tx("انسحاب", "Withdraw")}
         </button>
       )}
       {error && (
@@ -603,6 +578,7 @@ export function LearningGroupCard({ course, onChange }: { course: LearningGroupC
 export function OpenGroupCourses({ mode, initial }: { mode: "public" | "student"; initial?: OpenGroupCourse[] }) {
   const tx = useText();
   const { account } = useAccount();
+  const isStudent = !!account?.roles.includes("STUDENT");
   const [rows, setRows] = useState<OpenGroupCourse[] | undefined>(initial);
   const [failed, setFailed] = useState(false);
   const [mine, setMine] = useState<Set<string>>(new Set());
@@ -613,7 +589,7 @@ export function OpenGroupCourses({ mode, initial }: { mode: "public" | "student"
     try {
       setRows(await apiGet<OpenGroupCourse[]>("/courses/group"));
       setFailed(false);
-      if (mode === "student") {
+      if (isStudent || mode === "student") {
         const learning = await apiGet<LearningGroupCourse[]>("/courses/learning");
         setMine(
           new Set(
@@ -624,32 +600,17 @@ export function OpenGroupCourses({ mode, initial }: { mode: "public" | "student"
     } catch {
       setFailed(true);
     }
-  }, [mode]);
+  }, [mode, isStudent]);
   useEffect(() => {
-    if (!initial) void load();
-  }, [load, initial]);
+    if (!initial || isStudent) void load();
+  }, [load, initial, isStudent]);
 
   async function enroll(course: OpenGroupCourse) {
-    const price = formatMoney(course.priceMinor ?? 0, course.currency ?? "USD");
-    if (
-      !window.confirm(
-        `${tx('هتشترك في "', "Join “")}${course.title}${tx('" وتدفع ', "” and pay ")}${price}${tx(" (دفع تجريبي). المبلغ يرجع لك كامل لو الكورس اتلغى أو انسحبت قبل بدايته.", " (test payment)? Full refund if cancelled or you withdraw before it starts.")}`,
-      )
-    )
-      return;
     setBusy(course.id);
     setNotice(undefined);
     try {
-      const result = await apiMutate<{ status?: string }>(`/courses/${course.id}/enroll`, "POST");
-      setNotice({
-        id: course.id,
-        ok: true,
-        text:
-          result?.status === "STARTED"
-            ? `${tx('تم اشتراكك في "', "You joined “")}${course.title}${tx('" واكتمل العدد، الكورس بدأ! تلاقيه في كورساتي.', "”. Group full, course started! See My courses.")}`
-            : `${tx('تم اشتراكك في "', "You joined “")}${course.title}${tx('"! هتلاقيه في كورساتي.', "”. See My courses.")}`,
-      });
-      await load();
+      await apiMutate(`/courses/${course.id}/enroll`, "POST");
+      window.location.assign("/student/courses?course=" + encodeURIComponent(course.id));
     } catch (e) {
       setNotice({
         id: course.id,
@@ -690,7 +651,7 @@ export function OpenGroupCourses({ mode, initial }: { mode: "public" | "student"
       </>
     ) : null;
 
-  const isStudent = !!account?.roles.includes("STUDENT");
+
   return (
     <>
       {banner}
@@ -720,7 +681,7 @@ export function OpenGroupCourses({ mode, initial }: { mode: "public" | "student"
               <dl className="mt-4 grid grid-cols-2 gap-2 text-sm">
                 <div className="rounded-xl bg-sand p-3">
                   <dt className="text-xs text-ink/50">{tx("السعر", "Price")}</dt>
-                  <dd className="font-black">{formatMoney(course.priceMinor ?? 0, course.currency ?? "USD")}</dd>
+                  <dd className="font-black">{tx("مجاني", "Free")}</dd>
                 </div>
                 <div className="rounded-xl bg-sand p-3">
                   <dt className="text-xs text-ink/50">{tx("الحصص", "Sessions")}</dt>
@@ -746,7 +707,7 @@ export function OpenGroupCourses({ mode, initial }: { mode: "public" | "student"
                 </details>
               )}
               <div className="mt-auto pt-5">
-                {mode === "public" ? (
+                {mode === "public" && !isStudent ? (
                   <Link
                     href={
                       !account
@@ -780,7 +741,7 @@ export function OpenGroupCourses({ mode, initial }: { mode: "public" | "student"
                       ? tx("اكتمل العدد", "Full")
                       : busy === course.id
                         ? tx("جارٍ الاشتراك…", "Enrolling…")
-                        : `${tx("اشترك وادفع ", "Join and pay ")}${formatMoney(course.priceMinor ?? 0, course.currency ?? "USD")}`}
+                        : tx("اشترك مجانًا", "Join free")}
                   </button>
                 )}
                 {notice?.id === course.id && !notice.ok && (
@@ -828,8 +789,8 @@ export function GroupCoursesSection() {
         </h2>
         <p className="mt-3 max-w-2xl leading-7 text-ink/60">
           {tx(
-            "احجز مقعدك في مجموعة صغيرة بسعر أقل. الكورس يبدأ أول ما المجموعة تكتمل، ولو اتلغى المبلغ يرجع لك كامل.",
-            "Join a small group. Classes start when full. Cancelled courses are fully refunded.",
+            "اشترك مجانًا. يبدأ الكورس عند اكتمال العدد أو لما يبدأه المعلم.",
+        "Join for free. The course starts when full or when the tutor starts it.",
           )}
         </p>
         <div className="mt-10">

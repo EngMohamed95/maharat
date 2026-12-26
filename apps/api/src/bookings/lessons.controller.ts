@@ -1,3 +1,4 @@
+import { freeSeat } from "../dashboard/free-seat";
 import { Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, ParseUUIDPipe, Post } from "@nestjs/common";
 import { IsInt, IsString, IsUUID, Max, MaxLength, Min, MinLength } from "class-validator";
 import { CurrentUser, Roles } from "../auth/auth.decorators";
@@ -88,13 +89,13 @@ export class LessonsController {
       select:{title:true,kind:true,status:true,tutorId:true,priceMinor:true,
         tutor:{select:{displayName:true,status:true}},
         sessions:{orderBy:{endsAt:"desc"},take:1,select:{endsAt:true}},
-        enrollments:{where:{status:"ACTIVE"},take:2,select:{studentId:true,priceMinor:true,refundedAt:true,cancelledAt:true,
+        enrollments:{where:{status:"ACTIVE"},take:2,select:{studentId:true,priceMinor:true,paymentReference:true,refundedAt:true,cancelledAt:true,
           student:{select:{displayName:true,status:true}}}},
       },
     });
     const seat=course?.enrollments[0],endsAt=course?.sessions[0]?.endsAt;
-    if(!course || course.kind!=="GROUP" || course.status!=="STARTED" || course.priceMinor!==0 ||
-      !endsAt || +endsAt<=Date.now() || course.enrollments.length!==1 || !seat || seat.priceMinor!==0 ||
+    if(!course || course.kind!=="GROUP" || course.status!=="STARTED" ||
+      !endsAt || +endsAt<=Date.now() || course.enrollments.length!==1 || !seat || !freeSeat(course.priceMinor, seat) ||
       seat.refundedAt || seat.cancelledAt || seat.student.status!=="ACTIVE" || course.tutor.status!=="ACTIVE" ||
       (user.id!==course.tutorId && user.id!==seat.studentId)) throw new NotFoundException();
     const side:Side=user.id===course.tutorId?"tutor":"student";
