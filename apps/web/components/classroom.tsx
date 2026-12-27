@@ -69,11 +69,31 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
   const [remoteVideo, setRemoteVideo] = useState(false);
   const local = useRef<HTMLVideoElement>(null);
   const remote = useRef<HTMLVideoElement>(null);
+  const [media, setMedia] = useState<{ video?: Kind; audio?: Kind }>({});
+  const speaker = useRef<HTMLAudioElement>(null);
+  const [blocked, setBlocked] = useState(false);
+  const [inputs, setInputs] = useState<MediaDeviceInfo[]>([]);
+  const [micId, setMicId] = useState("");
+  const [micPending, setMicPending] = useState(false);
+  useEffect(() => {
+    const devices = navigator.mediaDevices;
+    if (!devices?.enumerateDevices) return;
+    let active = true;
+    async function refresh() {
+      const list = await devices.enumerateDevices().catch(() => []);
+      if (!active) return;
+      const mics = list.filter(d => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default");
+      setInputs(mics);
+      setMicId(id => mics.some(d => d.deviceId === id) ? id : "");
+    }
+    void refresh();
+    devices.addEventListener("devicechange", refresh);
+    return () => { active = false; devices.removeEventListener("devicechange", refresh); };
+  }, [media.audio]);
   const connection = useRef<Connection | null>(null);
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState(tx("جارٍ فتح الفصل…", "Opening classroom…"));
   const [attempt, setAttempt] = useState(0);
-  const [media, setMedia] = useState<{ video?: Kind; audio?: Kind }>({});
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [messages, setMessages] = useState<{ mine: boolean; text: string }[]>([]);
@@ -102,6 +122,9 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
       }
       if (local.current) local.current.srcObject = null;
       if (remote.current) remote.current.srcObject = null;
+      if (speaker.current) speaker.current.srcObject = null;
+      setBlocked(false);
+      setError("");
       setMedia({});
       setReady(false);
       setRemoteVideo(false);
@@ -114,14 +137,17 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
         c.video = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
       }
       connection.current = c;
-      const stream = new MediaStream();
-      if (remote.current) remote.current.srcObject = stream;
-      pc.ontrack = (e) => {
-        stream.addTrack(e.track);
-        e.track.onunmute = () => {
-          void remote.current
-            ?.play()
-            .catch(() => setError(tx("اضغط تشغيل الصوت لاستئنافه.", "Press play audio to resume.")));
+      pc.ontrack = ({ track }) => {
+        if (connection.current !== c) return;
+        const audio = track.kind === "audio";
+        const element = audio ? speaker.current : remote.current;
+        if (!element) return;
+        element.srcObject = new MediaStream([track]);
+        track.onunmute = () => {
+          if (connection.current !== c) return;
+          void element.play().catch(() => {
+            if (audio && connection.current === c && element.paused) setBlocked(true);
+          });
         };
       };
       const attach = (channel: RTCDataChannel) => {
@@ -245,7 +271,14 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
     if (!c || pending) return;
     const type = kind === "audio" ? "audio" : "video";
     const sender = c[type];
-    if (!sender) return;
+    if (!sender) {
+      setError(tx("أعد الاتصال بالفصل ثم حاول مرة أخرى.", "Reconnect to the classroom and try again."));
+      return;
+    }
+    if (kind === "audio" && !media.audio) {
+      setMicPending(true);
+      void speaker.current?.play().catch(() => {});
+    }
     const old = sender.track;
     setPending(true);
     setError("");
@@ -255,7 +288,7 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
         const stream =
           kind === "screen"
             ? await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
-            : await navigator.mediaDevices.getUserMedia({ video: kind === "video", audio: kind === "audio" });
+            : await navigator.mediaDevices.getUserMedia({ video: kind === "video", audio: kind === "audio" && (micId ? { deviceId: { exact: micId } } : true) });
         track = stream.getTracks()[0];
         if (connection.current !== c) {
           track.stop();
@@ -278,15 +311,24 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
       if (type === "video" && c.chat?.readyState === "open") c.chat.send(new Uint8Array([track ? 1 : 0]));
       if (type === "video" && local.current) local.current.srcObject = track ? new MediaStream([track]) : null;
       setMedia((m) => ({ ...m, [type]: track ? kind : undefined }));
-    } catch {
+    } catch (cause) {
       track?.stop();
-      setError(
-        tx(
-          "تعذّر تشغيل الجهاز أو المشاركة. راجع الإذن وتوفّر الجهاز.",
-          "Check device availability and permissions.",
-        ),
-      );
+      if (connection.current !== c) return;
+      const code = cause instanceof Error ? cause.name : "";
+      if (kind !== "audio") {
+        setError(tx("تعذّر تشغيل الجهاز أو المشاركة. راجع الإذن وتوفّر الجهاز.", "Check device availability and permissions."));
+      } else if (code === "NotAllowedError" || code === "SecurityError") {
+        setError(tx("المتصفح منع الميكروفون. من إعدادات الموقع بجوار العنوان اختر السماح للميكروفون، ثم حدّث الصفحة.", "Allow microphone access in site settings next to the address bar, then reload."));
+      } else if (code === "NotReadableError" || code === "AbortError") {
+        setError(tx("تعذّر فتح الميكروفون. اقفل أي برنامج بيستخدمه أو اختار ميكروفون تاني.", "Close other apps using the microphone or select another input."));
+      } else if (code === "NotFoundError" || code === "OverconstrainedError") {
+        setMicId("");
+        setError(tx("الميكروفون غير متاح. وصّل ميكروفون أو جرّب الجهاز الافتراضي.", "Connect a microphone or retry with the default input."));
+      } else {
+        setError(tx("تعذّر تشغيل الميكروفون. افتح الفصل في Chrome أو Edge وأعد المحاولة.", "Open the classroom in Chrome or Edge and retry the microphone.") + (code ? " (" + code + ")" : ""));
+      }
     } finally {
+      setMicPending(false);
       setPending(false);
     }
   }
@@ -401,7 +443,9 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
                   {ready ? tx("متصل", "Connected") : tx("في انتظار الانضمام", "Waiting to join")}
                 </span>
               </div>
+              <audio ref={speaker} autoPlay onPlaying={() => setBlocked(false)} />
               <video
+                muted
                 ref={remote}
                 aria-label={tx("الطرف الآخر", "Other participant")}
                 autoPlay
@@ -418,20 +462,20 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
             </div>
           </div>
           <p className="text-center text-sm text-slate-300">
-            {error ||
+            {micPending ? tx("وافق على طلب المتصفح لتشغيل الميكروفون.", "Allow microphone access in the browser prompt.") : error ||
               (ready
                 ? tx("مشاركة الشاشة تستبدل الكاميرا.", "Sharing replaces your camera.")
                 : tx(
                     "تتفعّل أدوات الصوت والصورة عند اتصال الطرفين.",
                     "Audio and video activate when both participants connect.",
                   ))}{" "}
-            {error && (
+            {blocked && (
               <button
                 className="underline"
                 onClick={() =>
-                  remote.current
+                  speaker.current
                     ?.play()
-                    .then(() => setError(""))
+                    .then(() => setBlocked(false))
                     .catch(() => {})
                 }
               >
@@ -439,6 +483,19 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
               </button>
             )}
           </p>
+          {ready && inputs.length > 0 && (
+            <label className="flex flex-wrap items-center justify-center gap-2 text-sm">
+              {tx("مصدر الصوت", "Microphone input")}
+              <select className="max-w-full rounded-lg bg-slate-800 p-2 text-white"
+                disabled={pending || !!media.audio} value={micId} onChange={event => setMicId(event.target.value)}>
+                <option value="">{tx("الميكروفون الافتراضي", "Default microphone")}</option>
+                {inputs.map((device, index) => <option key={device.deviceId} value={device.deviceId}>
+                  {device.label || tx("ميكروفون ", "Microphone ") + (index + 1)}
+                </option>)}
+              </select>
+              {media.audio && tx("اكتم الميكروفون لتغييره", "Mute to switch inputs")}
+            </label>
+          )}
         </section>
         {showChat && (
           <aside className="flex min-w-0 flex-col rounded-3xl border border-white/10 bg-[#142337] p-5 lg:w-80">
@@ -506,6 +563,7 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
           return (
             <button
               key={k}
+              aria-label={k === "audio" ? enabled ? tx("كتم الميكروفون", "Mute microphone") : tx("تشغيل الميكروفون", "Turn on microphone") : undefined}
               aria-pressed={enabled}
               disabled={!ready || pending}
               onClick={() => toggle(k)}
@@ -514,7 +572,7 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
               {icon(k, !enabled && k !== "screen")}
               <span>
                 <span className="max-sm:sr-only">
-                  {enabled ? tx("إيقاف ", "Suspend ") : ""}
+                  {enabled ? tx("إيقاف ", "Suspend ") : k === "audio" ? tx("تشغيل ", "Turn on ") : ""}
                   {k === "screen" ? tx("مشاركة ", "Share ") : ""}
                 </span>
                 {k === "audio"
