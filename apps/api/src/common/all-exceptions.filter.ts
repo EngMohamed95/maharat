@@ -34,6 +34,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
             : process.env.NODE_ENV === "development" && exception instanceof Error
               ? exception.message
               : "An unexpected error occurred",
+      ...(status === 409 && detail && typeof detail === "object" && "conflicts" in detail && Array.isArray(detail.conflicts)
+        ? { conflicts: detail.conflicts } : {}),
       path: request.url,
       timestamp: new Date().toISOString(),
     });

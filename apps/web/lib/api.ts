@@ -3,10 +3,13 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000
 
 export type LoadState = "loading" | "ready" | "unauthorized" | "forbidden" | "error";
 
+export type ScheduleOverlap = {kind:"lesson"|"group"; title?:string; startsAt:string; endsAt:string};
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly conflicts?: ScheduleOverlap[],
   ) {
     super(message);
   }
@@ -42,7 +45,7 @@ export async function apiMutate<T>(path: string, method: "POST" | "PATCH" | "DEL
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok)
-    throw new ApiError(response.status, messageFrom(payload, localText("تعذر تنفيذ العملية", "Action failed")));
+    throw new ApiError(response.status, messageFrom(payload, localText("تعذر تنفيذ العملية", "Action failed")), Array.isArray(payload?.conflicts) ? payload.conflicts : undefined);
   return payload as T;
 }
 

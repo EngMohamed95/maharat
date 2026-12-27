@@ -7,39 +7,52 @@ import { PrismaService } from "../prisma/prisma.service";
 type Tx = Prisma.TransactionClient;
 type Range = { startsAt: Date; endsAt: Date };
 
-const ACTIVE_BOOKING = ["CONFIRMED", "PENDING_PAYMENT"] as const;
+
 const LIVE_COURSE = ["OPEN", "STARTED"] as const;
 const EXPIRED_REASON = "لم يكتمل العدد ولم يبدأ المعلّم الكورس قبل نهاية أول حصة";
 
 const overlapping = (ranges: Range[]) => ranges.map((r) => ({ startsAt: { lt: r.endsAt }, endsAt: { gt: r.startsAt } }));
+
+// Late entrants only need the remaining time, even for a session already in progress.
+function conflictFilters(who: { tutorId?: string; studentId?: string }, ranges: Range[], ignoreCourseId?: string) {
+  const now = new Date();
+  const remaining = ranges.filter(r => r.endsAt > now)
+    .map(r => ({ startsAt: r.startsAt < now ? now : r.startsAt, endsAt: r.endsAt }));
+  if (!remaining.length) return null;
+  const users = [who.tutorId, who.studentId].filter((id): id is string => !!id);
+  if (!users.length) return null;
+  const times = { OR: overlapping(remaining) };
+  const booking: Prisma.BookingWhereInput = {
+    cancelledAt: null,
+    AND: [
+      { OR: [{status:"CONFIRMED"}, {status:"PENDING_PAYMENT", paymentHoldExpiresAt:{gt:now}}] },
+      { OR: [{studentId:{in:users}}, {tutorId:{in:users}}] },
+      times,
+    ],
+  };
+  const session: Prisma.CourseSessionWhereInput = {
+    ...times,
+    ...(ignoreCourseId ? {courseId:{not:ignoreCourseId}} : {}),
+    course: {
+      kind:"GROUP", status:{in:[...LIVE_COURSE]}, cancelledAt:null,
+      OR: [
+        {tutorId:{in:users}},
+        {enrollments:{some:{studentId:{in:users},status:"ACTIVE",cancelledAt:null,refundedAt:null}}},
+      ],
+    },
+  };
+  return {booking,session};
+}
 
 /**
  * Whether any of the ranges overlaps the tutor's or the student's other commitments: active one-to-one bookings
  * and sessions of live group courses (taught by the tutor, or with an active seat for the student).
  */
 export async function scheduleConflict(tx: Tx, who: { tutorId?: string; studentId?: string }, ranges: Range[], ignoreCourseId?: string) {
-  if (!ranges.length) return false;
-  const people = [
-    ...(who.tutorId ? [{ tutorId: who.tutorId }, { studentId: who.tutorId }] : []),
-    ...(who.studentId ? [{ studentId: who.studentId }, { tutorId: who.studentId }] : []),
-  ];
-  const booking = await tx.booking.findFirst({
-    where: { status: { in: [...ACTIVE_BOOKING] }, AND: [{ OR: people }, { OR: overlapping(ranges) }] },
-    select: { id: true },
-  });
-  if (booking) return true;
-  const courseOwners = [
-    ...(who.tutorId ? [{ tutorId: who.tutorId }, { enrollments: { some: { studentId: who.tutorId, status: "ACTIVE" as const } } }] : []),
-    ...(who.studentId ? [{ tutorId: who.studentId }, { enrollments: { some: { studentId: who.studentId, status: "ACTIVE" as const } } }] : []),
-  ];
-  const session = await tx.courseSession.findFirst({
-    where: {
-      AND: [{ OR: overlapping(ranges) }],
-      course: { kind: "GROUP", status: { in: [...LIVE_COURSE] }, OR: courseOwners, ...(ignoreCourseId ? { id: { not: ignoreCourseId } } : {}) },
-    },
-    select: { id: true },
-  });
-  return Boolean(session);
+  const filters = conflictFilters(who,ranges,ignoreCourseId);
+  if (!filters) return false;
+  if (await tx.booking.findFirst({where:filters.booking,select:{id:true}})) return true;
+  return !!await tx.courseSession.findFirst({where:filters.session,select:{id:true}});
 }
 
 export type GroupCourseInput = {
@@ -125,7 +138,7 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async enroll(student: AuthenticatedUser, courseId: string) {
+  async enroll(student: AuthenticatedUser, courseId: string, acceptOverlap = false) {
     await this.expireUnstarted();
     return this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM \`User\` WHERE id = ${student.id} FOR UPDATE`;
@@ -140,8 +153,16 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
       if (existing?.status === "ACTIVE") throw new ConflictException("You are already enrolled in this course");
       const taken = await tx.courseEnrollment.count({ where: { courseId, status: "ACTIVE" } });
       if (taken >= course.capacity!) throw new ConflictException("This course is full");
-      if (await scheduleConflict(tx, { studentId: student.id }, course.sessions, courseId)) {
-        throw new ConflictException("A session overlaps one of your lessons or courses");
+      const filters = conflictFilters({studentId:student.id}, course.sessions, courseId);
+      if (filters && !acceptOverlap) {
+        const select = { startsAt:true, endsAt:true, course:{select:{title:true}} } as const;
+        const lessons = await tx.booking.findMany({where:filters.booking, select, orderBy:{startsAt:"asc"}});
+        const groups = await tx.courseSession.findMany({where:filters.session, select, orderBy:{startsAt:"asc"}});
+        const conflicts = [
+          ...lessons.map(row=>({kind:"lesson",title:row.course?.title,startsAt:row.startsAt,endsAt:row.endsAt})),
+          ...groups.map(row=>({kind:"group",title:row.course.title,startsAt:row.startsAt,endsAt:row.endsAt})),
+        ].sort((a,b)=>+a.startsAt-+b.startsAt);
+        if (conflicts.length) throw new ConflictException({message:"A session overlaps one of your lessons or courses",conflicts});
       }
 
       const now = new Date();
@@ -166,7 +187,7 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
       // The group starts as soon as its last seat is taken.
       const full = taken + 1 >= course.capacity!;
       if (full && course.status === "OPEN") await tx.course.update({ where: { id: courseId }, data: { status: "STARTED", startedAt: now } });
-      await tx.auditLog.create({ data: { actorId: student.id, action: "course.enrolled", resourceType: "Course", resourceId: courseId, metadata: { enrollmentId: enrollment.id, started: full || course.status === "STARTED" } } });
+      await tx.auditLog.create({ data: { actorId: student.id, action: "course.enrolled", resourceType: "Course", resourceId: courseId, metadata: { enrollmentId: enrollment.id, acceptOverlap, started: full || course.status === "STARTED" } } });
       return { enrollmentId: enrollment.id, status: full ? "STARTED" : course.status, seatsTaken: taken + 1, capacity: course.capacity };
     });
   }

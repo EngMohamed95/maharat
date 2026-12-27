@@ -5,7 +5,7 @@ import { localText } from "../lib/locale";
 import { CourseChat } from "./course-chat";
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { apiGet, apiMutate, ApiError, formatDateTime } from "../lib/api";
+import { apiGet, apiMutate, ApiError, type ScheduleOverlap, formatDateTime } from "../lib/api";
 import { Avatar, useAccount } from "./account";
 
 export type GroupSession = { id: string; startsAt: string; endsAt: string };
@@ -583,7 +583,7 @@ export function OpenGroupCourses({ mode, initial }: { mode: "public" | "student"
   const [failed, setFailed] = useState(false);
   const [mine, setMine] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string>();
-  const [notice, setNotice] = useState<{ id: string; ok: boolean; text: string }>();
+  const [notice, setNotice] = useState<{ id: string; text: string; conflicts?: ScheduleOverlap[] }>();
 
   const load = useCallback(async () => {
     try {
@@ -605,16 +605,16 @@ export function OpenGroupCourses({ mode, initial }: { mode: "public" | "student"
     if (!initial || isStudent) void load();
   }, [load, initial, isStudent]);
 
-  async function enroll(course: OpenGroupCourse) {
+  async function enroll(course: OpenGroupCourse, acceptOverlap = false) {
     setBusy(course.id);
     setNotice(undefined);
     try {
-      await apiMutate(`/courses/${course.id}/enroll`, "POST");
+      await apiMutate(`/courses/${course.id}/enroll`, "POST", { acceptOverlap });
       window.location.assign("/student/courses?course=" + encodeURIComponent(course.id));
     } catch (e) {
       setNotice({
         id: course.id,
-        ok: false,
+        conflicts: e instanceof ApiError ? e.conflicts : undefined,
         text: groupError(e, tx("تعذّر الاشتراك. حاول مجددًا.", "Could not enroll. Try again.")),
       });
     } finally {
@@ -629,19 +629,9 @@ export function OpenGroupCourses({ mode, initial }: { mode: "public" | "student"
       </button>
     );
   if (!rows) return <p className="text-sm">{tx("جارٍ التحميل…", "Loading…")}</p>;
-  // A course that just filled leaves the open list, so a successful enrolment is announced above the list.
-  const banner = notice?.ok && (
-    <p role="status" className="mb-5 rounded-xl bg-emerald-50 p-4 text-sm font-bold text-emerald-800">
-      {notice.text}{" "}
-      <Link href="/student/courses" className="underline">
-        {tx("كورساتي ←", "My courses →")}
-      </Link>
-    </p>
-  );
   if (!rows.length)
     return mode === "student" ? (
       <>
-        {banner}
         <p className="text-sm leading-7 text-ink/70">
           {tx(
             "لا توجد كورسات جماعية مفتوحة الآن. ارجع قريبًا، أو احجز درسًا فرديًا.",
@@ -654,11 +644,11 @@ export function OpenGroupCourses({ mode, initial }: { mode: "public" | "student"
 
   return (
     <>
-      {banner}
       <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
         {rows.map((course) => {
           const full = course.seatsTaken >= (course.capacity ?? 0);
           const joined = mine.has(course.id);
+          const conflicts = notice?.id === course.id ? notice.conflicts : undefined;
           const first = course.sessions[0];
           return (
             <article
@@ -731,9 +721,30 @@ export function OpenGroupCourses({ mode, initial }: { mode: "public" | "student"
                       {tx("كورساتي", "My courses")}
                     </Link>
                   </p>
+                ) : conflicts?.length ? (
+                  <div role="alert" className="space-y-3 rounded-2xl bg-amber-50 p-4 text-sm text-amber-950">
+                    <p className="font-bold">{tx("عندك موعد في نفس الوقت بتوقيت القاهرة", "Your schedule overlaps (Cairo time)")}</p>
+                    <ul className="max-h-44 space-y-2 overflow-auto">
+                      {conflicts.map((item, index) => (
+                        <li key={index}>
+                          <strong>{item.kind === "group" ? tx("كورس جماعي", "Group course") : tx("درس فردي", "Private lesson")}</strong>
+                          {item.title && <span dir="auto"> · {item.title}</span>}
+                          <p>{formatDateTime(item.startsAt)} {tx("إلى", "to")} {formatDateTime(item.endsAt)}</p>
+                        </li>
+                      ))}
+                    </ul>
+                    <p>{tx("تقدر تشترك من غير ما تلغي موعدك التاني.", "Joining will keep your existing schedule.")}</p>
+                    <button type="button" disabled={!!busy || full} onClick={() => enroll(course, true)}
+                      className="w-full rounded-xl bg-teal px-3 py-3 font-bold text-white disabled:opacity-50">
+                      {tx("اشترك رغم التعارض", "Join anyway")}
+                    </button>
+                    <button type="button" onClick={() => setNotice(undefined)} className="w-full py-1 font-bold">
+                      {tx("رجوع", "Back")}
+                    </button>
+                  </div>
                 ) : (
                   <button
-                    disabled={full || busy === course.id}
+                    disabled={full || !!busy}
                     onClick={() => enroll(course)}
                     className="w-full rounded-xl bg-coral px-4 py-3 text-sm font-black text-white disabled:opacity-40"
                   >
@@ -744,7 +755,7 @@ export function OpenGroupCourses({ mode, initial }: { mode: "public" | "student"
                         : tx("اشترك مجانًا", "Join free")}
                   </button>
                 )}
-                {notice?.id === course.id && !notice.ok && (
+                {notice?.id === course.id && !conflicts?.length && (
                   <p role="alert" className="mt-2 text-sm font-bold text-rose-700">
                     {notice.text}
                   </p>

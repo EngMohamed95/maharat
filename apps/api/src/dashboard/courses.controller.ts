@@ -8,6 +8,10 @@ import type { AuthenticatedUser } from "../auth/auth.types";
 import { PrismaService } from "../prisma/prisma.service";
 import { GroupCoursesService } from "./group-courses.service";
 
+class EnrollmentDto {
+  @IsOptional() @IsBoolean() acceptOverlap?: boolean;
+}
+
 class SessionDto {
   @IsISO8601({ strict: true }) startsAt!: string;
   @IsISO8601({ strict: true }) endsAt!: string;
@@ -113,8 +117,8 @@ export class CoursesController {
   @Roles("STUDENT")
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post(":id/enroll")
-  enroll(@CurrentUser() user:AuthenticatedUser,@Param("id",ParseUUIDPipe) id:string) {
-    return this.groups.enroll(user,id);
+  enroll(@CurrentUser() user:AuthenticatedUser,@Param("id",ParseUUIDPipe) id:string,@Body() dto:EnrollmentDto) {
+    return this.groups.enroll(user,id,dto?.acceptOverlap === true);
   }
 
   @Roles("STUDENT")
