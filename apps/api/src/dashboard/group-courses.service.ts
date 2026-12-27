@@ -131,7 +131,7 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
       await tx.$queryRaw`SELECT id FROM \`User\` WHERE id = ${student.id} FOR UPDATE`;
       const course = await this.lockGroupCourse(tx, courseId);
       if (course.tutorId === student.id) throw new BadRequestException("Tutors cannot enrol in their own course");
-      if (course.status !== "OPEN") throw new ConflictException(course.status === "STARTED" ? "This course is full or has already started" : "This course was cancelled");
+      if (course.status === "CANCELLED") throw new ConflictException("This course was cancelled");
       if (!course.sessions.length || course.sessions[0].endsAt <= new Date()) throw new ConflictException("Enrolment has closed");
       const tutorProfile = await tx.tutorProfile.findUnique({ where: { userId: course.tutorId }, select: { status: true, user: { select: { status: true } } } });
       if (tutorProfile?.status !== "APPROVED" || tutorProfile.user.status !== "ACTIVE") throw new NotFoundException("Course not available");
@@ -165,9 +165,9 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
 
       // The group starts as soon as its last seat is taken.
       const full = taken + 1 >= course.capacity!;
-      if (full) await tx.course.update({ where: { id: courseId }, data: { status: "STARTED", startedAt: now } });
-      await tx.auditLog.create({ data: { actorId: student.id, action: "course.enrolled", resourceType: "Course", resourceId: courseId, metadata: { enrollmentId: enrollment.id, started: full } } });
-      return { enrollmentId: enrollment.id, status: full ? "STARTED" : "OPEN", seatsTaken: taken + 1, capacity: course.capacity };
+      if (full && course.status === "OPEN") await tx.course.update({ where: { id: courseId }, data: { status: "STARTED", startedAt: now } });
+      await tx.auditLog.create({ data: { actorId: student.id, action: "course.enrolled", resourceType: "Course", resourceId: courseId, metadata: { enrollmentId: enrollment.id, started: full || course.status === "STARTED" } } });
+      return { enrollmentId: enrollment.id, status: full ? "STARTED" : course.status, seatsTaken: taken + 1, capacity: course.capacity };
     });
   }
 

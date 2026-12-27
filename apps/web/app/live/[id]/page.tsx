@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { GroupMeeting } from "../../../components/group-meeting";
 import { Classroom } from "../../../components/classroom";
 import { apiGet, ApiError } from "../../../lib/api";
 
-type Info={title:string;name:string;side:"student"|"tutor";endsAt:string};
+type Info={limit:number;title:string;name:string;side:"student"|"tutor";endsAt:string};
 
 export default function LiveCourse(){
   const {id}=useParams<{id:string}>();
@@ -30,6 +31,7 @@ export default function LiveCourse(){
   </main>;
   const left=Math.max(0,Math.ceil((Date.parse(room.endsAt)-Date.now())/60000));
   if(!left)return <p>انتهى الكورس</p>;
+  if(!demo) return <GroupMeeting id={id} room={room} minutes={left} />;
   return <Classroom title={room.title+(demo?" • محاكاة محلية":"")} id={"course_"+id} name={demo?(demo==="student"?"المدرّس":"الطالب"):room.name}
     demo={demo} previewUrl={"/live/"+id+"?preview="+(demo==="student"?"tutor":"student")}
     early={false} remaining={demo?Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0"):Math.floor(left/60)+" س "+left%60+" د حتى نهاية الكورس"}

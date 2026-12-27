@@ -1,3 +1,4 @@
+import { MEETING_LIMIT } from "../bookings/course-meetings";
 import { BadRequestException, Body, ConflictException, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { Type } from "class-transformer";
@@ -17,7 +18,7 @@ class CourseDto {
   @IsString() @MaxLength(1000) description!:string;
   /** PRIVATE (default): a label for one-to-one bookings. GROUP: instant or scheduled sessions with limited seats. */
   @IsOptional() @IsIn(["PRIVATE","GROUP"]) kind?: "PRIVATE"|"GROUP";
-  @ValidateIf((dto:CourseDto)=>dto.kind==="GROUP") @IsInt() @Min(2) @Max(100) capacity?: number;
+  @ValidateIf((dto:CourseDto)=>dto.kind==="GROUP") @IsInt() @Min(2) @Max(MEETING_LIMIT-1) capacity?: number;
   @IsOptional() @IsBoolean() startNow?: boolean;
   @IsOptional() @IsInt() @Min(0) @Max(10_000_000) priceMinor?: number;
   @ValidateIf((dto:CourseDto)=>dto.kind==="GROUP") @ArrayMinSize(1) @ArrayMaxSize(60) @ValidateNested({each:true}) @Type(()=>SessionDto) sessions?: SessionDto[];
@@ -92,7 +93,7 @@ export class CoursesController {
   async openGroups() {
     await this.groups.expireUnstarted();
     const rows = await this.db.course.findMany({
-      where:{kind:"GROUP",status:"OPEN",sessions:{every:{endsAt:{gt:new Date()}}},
+      where:{kind:"GROUP",status:{in:["OPEN","STARTED"]},sessions:{every:{endsAt:{gt:new Date()}}},
         tutor:{status:"ACTIVE",tutorProfile:{status:"APPROVED"}}},
       select:{...groupFields,
         tutor:{select:{id:true,displayName:true,avatar:true,tutorProfile:{select:{headline:true}}}},
@@ -104,7 +105,7 @@ export class CoursesController {
       throw new Error("Invalid course session start");
     };
     return rows
-      .filter((row)=>row.sessions.length)
+      .filter((row)=>row.sessions.length && row._count.enrollments < (row.capacity ?? 0))
       .map(({_count,...row})=>({...row,priceMinor:0,seatsTaken:_count.enrollments}))
       .sort((a,b)=>startTime(a.sessions[0])-startTime(b.sessions[0]));
   }

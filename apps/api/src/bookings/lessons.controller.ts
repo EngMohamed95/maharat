@@ -1,4 +1,6 @@
-import { Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, ParseUUIDPipe, Post } from "@nestjs/common";
+import { CourseMeetings, MeetingSignal, MEETING_LIMIT } from "./course-meetings";
+import { Throttle } from "@nestjs/throttler";
+import { Body, ConflictException, Controller, Delete, Get, Query, NotFoundException, Param, ParseUUIDPipe, Post } from "@nestjs/common";
 import { IsInt, IsString, IsUUID, Max, MaxLength, Min, MinLength } from "class-validator";
 import { CurrentUser, Roles } from "../auth/auth.decorators";
 import type { AuthenticatedUser } from "../auth/auth.types";
@@ -76,11 +78,8 @@ export class LessonsController {
     return {...booking, token, side:booking.student.id===user.id?"student":"tutor", now, canEnter:!!token && canEnter(booking,now)};
   }
 
-  private roomId(token:string,userId:string) {
-    return token.startsWith("course_") && isUUID(token.slice(7)) ? token : readLink(token,userId);
-  }
+  private readonly meetings = new CourseMeetings();
 
-  // A free, started course with a single active student can use the two-person room.
   @Get("course/:courseId/live")
   async live(@CurrentUser() user:AuthenticatedUser,@Param("courseId",ParseUUIDPipe) courseId:string) {
     const course=await this.db.course.findUnique({
@@ -88,25 +87,47 @@ export class LessonsController {
       select:{title:true,kind:true,status:true,tutorId:true,
         tutor:{select:{displayName:true,status:true}},
         sessions:{orderBy:{endsAt:"desc"},take:1,select:{endsAt:true}},
-        enrollments:{where:{status:"ACTIVE"},take:2,select:{studentId:true,refundedAt:true,cancelledAt:true,
+        enrollments:{where:{status:"ACTIVE",studentId:user.id},take:1,select:{studentId:true,refundedAt:true,cancelledAt:true,
           student:{select:{displayName:true,status:true}}}},
       },
     });
-    const seat=course?.enrollments[0],endsAt=course?.sessions[0]?.endsAt;
+    const endsAt=course?.sessions[0]?.endsAt;
+    const seat=course?.enrollments.find(e=>e.studentId===user.id);
     if(!course || course.kind!=="GROUP" || course.status!=="STARTED" ||
-      !endsAt || +endsAt<=Date.now() || course.enrollments.length!==1 || !seat ||
-      seat.refundedAt || seat.cancelledAt || seat.student.status!=="ACTIVE" || course.tutor.status!=="ACTIVE" ||
-      (user.id!==course.tutorId && user.id!==seat.studentId)) throw new NotFoundException();
+      !endsAt || +endsAt<=Date.now() || course.tutor.status!=="ACTIVE" ||
+      (user.id!==course.tutorId && (!seat || seat.cancelledAt || seat.refundedAt || seat.student.status!=="ACTIVE")))
+      throw new NotFoundException();
     const side:Side=user.id===course.tutorId?"tutor":"student";
-    return {title:course.title,side,name:side==="student"?course.tutor.displayName:seat.student.displayName,endsAt};
+    return {title:course.title,side,name:user.displayName,endsAt,limit:MEETING_LIMIT};
+  }
+
+  @Post("course/:courseId/meeting")
+  async enterMeeting(@CurrentUser() user:AuthenticatedUser,@Param("courseId",ParseUUIDPipe) id:string) {
+    const {side}=await this.live(user,id);
+    await this.db.auditLog.create({data:{actorId:user.id,action:"lesson.joined",resourceType:"Course",resourceId:id,metadata:{side}}});
+    return this.meetings.join(id,user,side==="tutor");
+  }
+
+  @Get("course/:courseId/meeting/:key")
+  @Throttle({default:{limit:1200,ttl:60000}})
+  async peers(@CurrentUser() user:AuthenticatedUser,@Param("courseId",ParseUUIDPipe) id:string,@Param("key",ParseUUIDPipe) key:string,@Query("received") received?:string) {
+    await this.live(user,id);
+    return this.meetings.poll(id,user.id,key,typeof received==="string"?received:"");
+  }
+
+  @Post("course/:courseId/meeting/:key")
+  @Throttle({default:{limit:1000,ttl:60000}})
+  async exchange(@CurrentUser() user:AuthenticatedUser,@Param("courseId",ParseUUIDPipe) id:string,@Param("key",ParseUUIDPipe) key:string,@Body() signal:MeetingSignal) {
+    await this.live(user,id);
+    return this.meetings.signal(id,user.id,key,signal);
+  }
+
+  @Delete("course/:courseId/meeting/:key")
+  exitMeeting(@CurrentUser() user:AuthenticatedUser,@Param("courseId",ParseUUIDPipe) id:string,@Param("key",ParseUUIDPipe) key:string) {
+    return this.meetings.leave(id,user.id,key);
   }
 
   private async access(id:string, user:AuthenticatedUser) {
-    if(id.startsWith("course_")) {
-      const {side,endsAt}=await this.live(user,id.slice(7));
-      const room=this.rooms.get(id) ?? {};
-      return {room,side,other:room[side==="tutor"?"student":"tutor"],endsAt};
-    }
     const booking = await this.db.booking.findFirst({
       where:{id,OR:[{studentId:user.id},{tutorId:user.id}]},
       select:{studentId:true,status:true,startsAt:true,endsAt:true},
@@ -120,9 +141,9 @@ export class LessonsController {
 
   @Post(":id/room/:key")
   async join(@CurrentUser() user:AuthenticatedUser,@Param("id") token:string,@Param("key",ParseUUIDPipe) key:string) {
-    const id=this.roomId(token,user.id);
+    const id=readLink(token,user.id);
     const {side, endsAt} = await this.access(id,user);
-    await this.db.auditLog.create({data:{actorId:user.id,action:"lesson.joined",resourceType:id.startsWith("course_")?"Course":"Booking",resourceId:id.startsWith("course_")?id.slice(7):id,metadata:{side}}});
+    await this.db.auditLog.create({data:{actorId:user.id,action:"lesson.joined",resourceType:"Booking",resourceId:id,metadata:{side}}});
     const room = this.rooms.get(id) ?? {};
     if(!this.rooms.has(id)) {
       this.rooms.set(id,room);
@@ -134,7 +155,7 @@ export class LessonsController {
 
   @Get(":id/room/:key")
   async poll(@CurrentUser() user:AuthenticatedUser,@Param("id") token:string,@Param("key",ParseUUIDPipe) key:string) {
-    const id=this.roomId(token,user.id);
+    const id=readLink(token,user.id);
     const {side,room,other} = await this.access(id,user);
     const peer=room[side];
     if(!peer || peer.key!==key) throw new ConflictException();
@@ -145,7 +166,7 @@ export class LessonsController {
 
   @Post(":id/room/:key/signal")
   async signal(@CurrentUser() user:AuthenticatedUser,@Param("id") token:string,@Param("key",ParseUUIDPipe) key:string,@Body() dto:Signal) {
-    const id=this.roomId(token,user.id);
+    const id=readLink(token,user.id);
     const {side,room,other} = await this.access(id,user);
     const peer=room[side];
     if(!peer || peer.key!==key || other?.key!==dto.to) throw new ConflictException();
@@ -155,7 +176,7 @@ export class LessonsController {
 
   @Delete(":id/room/:key")
   async leave(@CurrentUser() user:AuthenticatedUser,@Param("id") token:string,@Param("key",ParseUUIDPipe) key:string) {
-    const id=this.roomId(token,user.id);
+    const id=readLink(token,user.id);
     const {side,room}=await this.access(id,user);
     if(room[side]?.key===key) delete room[side];
     return {ok:true};

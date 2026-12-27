@@ -286,15 +286,15 @@ export function GroupCourseForm({ onCreated }: { onCreated: () => void }) {
       </label>
       <div className="grid gap-4 sm:grid-cols-2">
         <label>
-          {tx("عدد الطلاب في المجموعة", "Group capacity")}
+          {tx("عدد الطلاب (حتى ٢٩)", "Students (up to 29)")}
           <input
             className={field}
             name="capacity"
             type="number"
             min={2}
-            max={100}
+            max={29}
             step={1}
-            defaultValue={5}
+            defaultValue={29}
             required
           />
         </label>
@@ -363,8 +363,8 @@ export function GroupCourseForm({ onCreated }: { onCreated: () => void }) {
       </fieldset>
       <p className="font-normal leading-7 text-ink/70">
         {tx(
-          "انشر الكورس، وبعد انضمام أول طالب اضغط «ابدأ بالعدد الحالي» قبل نهاية أول حصة. فصل الفيديو متاح لمعلم وطالب واحد.",
-          "Publish, then start with the current group before the first session ends. Video supports one tutor and one student.",
+          "انشر الكورس، وبعد انضمام أول طالب اضغط «ابدأ بالعدد الحالي» قبل نهاية أول حصة. الفصل يسع ٣٠ شخصًا شامل المعلم.",
+          "Publish, then start with the current group before the first session ends. Video supports 30 people including the tutor.",
         )}
       </p>
       {error && (
@@ -390,7 +390,7 @@ export function TeachingGroupCard({ course, onChange }: { course: TeachingGroupC
   async function act(action: "start" | "cancel") {
     const question =
       action === "start"
-        ? `${tx("هتبدأ الكورس بـ ", "Start with ")}${taken}${tx(" طالب بدل ", " students instead of ")}${course.capacity}${tx("، والاشتراك هيتقفل. متأكد؟", "and close enrollment?")}`
+        ? `${tx("هتبدأ الكورس بـ ", "Start with ")}${taken}${tx(" طالب بدل ", " students instead of ")}${course.capacity}${tx("؟ يقدر طلاب تانيين ينضموا لحد نهاية أول حصة لو فيه أماكن.", "? Students can join until the first session ends if seats remain.")}`
         : tx(
             "متأكد من إلغاء الكورس؟", "Cancel this course?",
           );
@@ -464,7 +464,7 @@ export function TeachingGroupCard({ course, onChange }: { course: TeachingGroupC
           </p>
         )}
       </div>
-      {course.status==="STARTED" && course.enrollments.length===1 && <LiveButton id={course.id}/>}
+      {course.status==="STARTED" && course.enrollments.length>0 && <LiveButton id={course.id}/>}
       {course.status !== "CANCELLED" && <CourseChat id={course.id} />}
       {canManage && course.status !== "CANCELLED" && (
         <div className="mt-4 flex flex-wrap gap-2">

@@ -24,6 +24,12 @@ it("publishes near-term free courses and grants a free seat on a previously pric
   db.courseEnrollment.count.mockResolvedValue(1);
   await groups.start({id:"t"} as never,"c");
   expect(db.course.update.mock.calls[0][0].data.status).toBe("STARTED");
+  db.course.findUnique.mockResolvedValue({...course,status:"STARTED"});
+  const late=await groups.enroll({id:"second"} as never,"c");
+  expect(late.status).toBe("STARTED");
+  expect(db.course.update).toHaveBeenCalledTimes(1);
+  db.courseEnrollment.count.mockResolvedValue(2);
+  await expect(groups.enroll({id:"third"} as never,"c")).rejects.toThrow("This course is full");
   db.course.findUnique.mockResolvedValue({...course,sessions:[{startsAt,endsAt:new Date(0)}]});
   await expect(groups.enroll({id:"second"} as never,"c")).rejects.toThrow("Enrolment has closed");
   const active = {status:"ACTIVE",displayName:"Name"};
