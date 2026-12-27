@@ -5,7 +5,7 @@ import { localText } from "../lib/locale";
 import { CourseChat } from "./course-chat";
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { apiGet, apiMutate, ApiError, formatDateTime, formatMoney } from "../lib/api";
+import { apiGet, apiMutate, ApiError, formatDateTime } from "../lib/api";
 import { Avatar, useAccount } from "./account";
 
 export type GroupSession = { id: string; startsAt: string; endsAt: string };
@@ -53,10 +53,6 @@ const messages: Record<string, string> = {
     "اختار ميعاد بعد الوقت الحالي لكل حصة.",
     "Choose a future time for each session.",
   ),
-  "Sessions must start at least one hour from now": localText(
-    "كل الحصص لازم تبدأ بعد ساعة على الأقل من الآن.",
-    "Sessions must start at least an hour from now.",
-  ),
   "Sessions must not overlap": localText(
     "فيه حصص متداخلة مع بعضها. راجع المواعيد.",
     "Sessions overlap. Review times.",
@@ -79,8 +75,8 @@ const messages: Record<string, string> = {
   ),
   "This course was cancelled": localText("الكورس اتلغى.", "Course cancelled."),
   "Enrolment has closed": localText(
-    "الاشتراك اتقفل لأن أول حصة بدأت.",
-    "Enrollment closed when the first session started.",
+    "انتهى وقت الاشتراك.",
+    "Enrollment has closed.",
   ),
   "Course not available": localText("الكورس غير متاح الآن.", "Course unavailable."),
   "You are already enrolled in this course": localText(
@@ -98,7 +94,7 @@ const messages: Record<string, string> = {
   ),
   "You are not enrolled in this course": localText("أنت غير مشترك في الكورس.", "You are not enrolled."),
   "Only an open course can be started": localText("الكورس بدأ أو اتلغى بالفعل.", "Course started or cancelled."),
-  "The first session has already begun": localText("أول حصة بدأت بالفعل.", "First session already started."),
+  "The first session has ended": localText("أول حصة انتهت.", "First session ended."),
   "No students are enrolled yet": localText("لا يوجد طلاب مشتركين حتى الآن.", "No students enrolled yet."),
   "A course cannot be cancelled after its first session begins": localText(
     "لا يمكن إلغاء الكورس بعد بداية أول حصة.",
@@ -191,6 +187,7 @@ const newDraft = (): DraftSession => ({ key: ++draftKey, at: "", minutes: 60 });
 export function GroupCourseForm({ onCreated }: { onCreated: () => void }) {
   const tx = useText();
   const [sessions, setSessions] = useState<DraftSession[]>(() => [newDraft()]);
+  const [startNow, setStartNow] = useState(true);
   const [approved, setApproved] = useState<boolean>();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -211,10 +208,10 @@ export function GroupCourseForm({ onCreated }: { onCreated: () => void }) {
     const data = new FormData(event.currentTarget);
     setError("");
     const capacity = Number(data.get("capacity"));
-    const parsed = sessions.map((s) => ({ start: new Date(s.at), minutes: s.minutes }));
+    const parsed = startNow ? [{start: new Date(), minutes: sessions[0].minutes}] : sessions.map((s) => ({ start: new Date(s.at), minutes: s.minutes }));
     if (parsed.some((s) => Number.isNaN(s.start.getTime())))
       return setError(tx("حدّد تاريخ ووقت كل حصة.", "Set a date and time for each session."));
-    if (parsed.some((s) => s.start.getTime() <= Date.now()))
+    if (!startNow && parsed.some((s) => s.start.getTime() <= Date.now()))
       return setError(tx("اختار ميعاد بعد الوقت الحالي لكل حصة.", "Choose a future time for each session."));
     parsed.sort((a, b) => a.start.getTime() - b.start.getTime());
     for (let i = 1; i < parsed.length; i++) {
@@ -228,7 +225,7 @@ export function GroupCourseForm({ onCreated }: { onCreated: () => void }) {
         title: String(data.get("title")).trim(),
         description: String(data.get("description") ?? ""),
         capacity,
-        priceMinor: 0,
+        startNow,
         sessions: parsed.map((s) => ({
           startsAt: s.start.toISOString(),
           endsAt: new Date(s.start.getTime() + s.minutes * 60_000).toISOString(),
@@ -308,20 +305,29 @@ export function GroupCourseForm({ onCreated }: { onCreated: () => void }) {
           {tx("مواعيد الحصص ", "Session times ")}
           <span className="font-normal text-ink/55">{tx("(بتوقيت جهازك)", "(device time)")}</span>
         </legend>
-        {sessions.map((s, i) => (
+        <div className="flex flex-wrap gap-2">
+          {[true, false].map((now) => (
+            <button type="button" key={String(now)} aria-pressed={now === startNow}
+              onClick={() => setStartNow(now)}
+              className={now === startNow ? "rounded-xl bg-teal px-4 py-2 text-white" : "rounded-xl border border-teal px-4 py-2 text-teal"}>
+              {now ? tx("ابدأ الآن", "Start now") : tx("حدد موعدًا", "Schedule for later")}
+            </button>
+          ))}
+        </div>
+        {(startNow ? sessions.slice(0, 1) : sessions).map((s, i) => (
           <div key={s.key} className="session-fields flex flex-wrap items-center gap-2 rounded-xl bg-white p-2">
             <span className="w-14 text-ink/50">
               {tx("حصة ", "sessions ")}
               {i + 1}
             </span>
-            <input
+            {!startNow && <input
               aria-label={`${tx("موعد الحصة ", "Session time ")}${i + 1}`}
               type="datetime-local"
               required
               value={s.at}
               onChange={(e) => update(s.key, { at: e.target.value })}
               className="min-w-0 flex-1 rounded-lg border border-ink/15 p-2 font-normal"
-            />
+            />}
             <select
               aria-label={`${tx("مدة الحصة ", "Session length ")}${i + 1}`}
               value={s.minutes}
@@ -335,7 +341,7 @@ export function GroupCourseForm({ onCreated }: { onCreated: () => void }) {
                 </option>
               ))}
             </select>
-            <button
+            {!startNow && <button
               type="button"
               disabled={sessions.length === 1}
               onClick={() => setSessions((rows) => rows.filter((r) => r.key !== s.key))}
@@ -343,22 +349,22 @@ export function GroupCourseForm({ onCreated }: { onCreated: () => void }) {
               className="rounded-lg px-3 py-2 text-rose-700 disabled:opacity-30"
             >
               ✕
-            </button>
+            </button>}
           </div>
         ))}
-        <button
+        {!startNow && <button
           type="button"
           disabled={sessions.length >= 60}
           onClick={() => setSessions((rows) => [...rows, newDraft()])}
           className="justify-self-start rounded-xl border border-dashed border-teal px-4 py-2 text-teal"
         >
           {tx("＋ إضافة حصة", "＋ Add session")}
-        </button>
+        </button>}
       </fieldset>
       <p className="font-normal leading-7 text-ink/70">
         {tx(
-          "بعد انضمام أول طالب، تقدر تبدأ الكورس فورًا من كورساتي. فصل الفيديو متاح لمعلم وطالب واحد. لو العدد ما اكتملش، ابدأ قبل أول حصة عشان الكورس ما يتلغيش.",
-          "Start from My courses as soon as one student joins. Video supports one tutor and one student. If the group is not full, start before the first session to avoid cancellation.",
+          "انشر الكورس، وبعد انضمام أول طالب اضغط «ابدأ بالعدد الحالي» قبل نهاية أول حصة. فصل الفيديو متاح لمعلم وطالب واحد.",
+          "Publish, then start with the current group before the first session ends. Video supports one tutor and one student.",
         )}
       </p>
       {error && (
@@ -367,7 +373,7 @@ export function GroupCourseForm({ onCreated }: { onCreated: () => void }) {
         </p>
       )}
       <button disabled={saving} className="justify-self-start rounded-xl bg-ink px-5 py-3 text-white">
-        {saving ? tx("جارٍ النشر…", "Publishing…") : tx("نشر الكورس الجماعي", "Publish group course")}
+        {saving ? tx("جارٍ النشر…", "Publishing…") : startNow ? tx("افتح الكورس الآن", "Open course now") : tx("نشر الكورس الجماعي", "Publish group course")}
       </button>
     </form>
   );
@@ -378,7 +384,8 @@ export function TeachingGroupCard({ course, onChange }: { course: TeachingGroupC
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const taken = course.enrollments.length;
-  const beforeFirst = course.sessions[0] && Date.parse(course.sessions[0].startsAt) > Date.now();
+  const first = course.sessions[0];
+  const canManage = first && Date.parse(course.status === "OPEN" ? first.endsAt : first.startsAt) > Date.now();
 
   async function act(action: "start" | "cancel") {
     const question =
@@ -459,7 +466,7 @@ export function TeachingGroupCard({ course, onChange }: { course: TeachingGroupC
       </div>
       {course.status==="STARTED" && course.enrollments.length===1 && <LiveButton id={course.id}/>}
       {course.status !== "CANCELLED" && <CourseChat id={course.id} />}
-      {beforeFirst && course.status !== "CANCELLED" && (
+      {canManage && course.status !== "CANCELLED" && (
         <div className="mt-4 flex flex-wrap gap-2">
           {course.status === "OPEN" && (
             <button
@@ -535,13 +542,6 @@ export function LearningGroupCard({ course, onChange }: { course: LearningGroupC
       </div>
       <p className="mt-1 font-bold text-teal">{course.tutor?.displayName}</p>
       <p className="mt-2 text-sm font-bold">{label}</p>
-      {seat?.priceMinor === 0 ? <p className="text-teal">{tx("اشتراك مجاني", "Free enrollment")}</p> : seat && (
-        <p className="mt-1 text-sm text-ink/70">
-          {tx(" دفعت ", " Paid ")}
-          {formatMoney(seat.priceMinor, seat.currency)}
-          {seat.refundedAt ? `${tx(" · تم رد المبلغ ", " · Refunded ")}${formatDateTime(seat.refundedAt)}` : ""}
-        </p>
-      )}
       {course.status === "CANCELLED" && course.cancellationReason && (
         <p className="mt-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">
           {tx("سبب الإلغاء: ", "Cancellation reason ")}
@@ -680,7 +680,7 @@ export function OpenGroupCourses({ mode, initial }: { mode: "public" | "student"
               )}
               <dl className="mt-4 grid grid-cols-2 gap-2 text-sm">
                 <div className="rounded-xl bg-sand p-3">
-                  <dt className="text-xs text-ink/50">{tx("السعر", "Price")}</dt>
+                  <dt className="text-xs text-ink/50">{tx("الاشتراك", "Enrollment")}</dt>
                   <dd className="font-black">{tx("مجاني", "Free")}</dd>
                 </div>
                 <div className="rounded-xl bg-sand p-3">

@@ -7,10 +7,9 @@ import { PrismaService } from "../prisma/prisma.service";
 type Tx = Prisma.TransactionClient;
 type Range = { startsAt: Date; endsAt: Date };
 
-export const COMMISSION_BASIS_POINTS = 1500;
 const ACTIVE_BOOKING = ["CONFIRMED", "PENDING_PAYMENT"] as const;
 const LIVE_COURSE = ["OPEN", "STARTED"] as const;
-const EXPIRED_REASON = "لم يكتمل العدد ولم يبدأ المعلّم الكورس قبل أول حصة";
+const EXPIRED_REASON = "لم يكتمل العدد ولم يبدأ المعلّم الكورس قبل نهاية أول حصة";
 
 const overlapping = (ranges: Range[]) => ranges.map((r) => ({ startsAt: { lt: r.endsAt }, endsAt: { gt: r.startsAt } }));
 
@@ -47,7 +46,7 @@ export type GroupCourseInput = {
   title: string;
   description: string;
   capacity: number;
-  priceMinor: number;
+  startNow?: boolean;
   sessions: { startsAt: string; endsAt: string }[];
 };
 
@@ -67,11 +66,11 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
   }
 
-  /** Group courses still OPEN when their first session begins were never started: cancel them and refund every seat. */
+  /** Group courses still OPEN when their first session ends were never started: cancel them and refund every seat. */
   async expireUnstarted() {
     try {
       const due = await this.db.course.findMany({
-        where: { kind: "GROUP", status: "OPEN", sessions: { some: { startsAt: { lte: new Date() } } } },
+        where: { kind: "GROUP", status: "OPEN", sessions: { some: { endsAt: { lte: new Date() } } } },
         select: { id: true },
       });
       for (const course of due) {
@@ -88,10 +87,15 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
     const sessions = input.sessions
       .map((s) => ({ startsAt: new Date(s.startsAt), endsAt: new Date(s.endsAt) }))
       .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+    if (input.startNow) {
+      if (sessions.length !== 1) throw new BadRequestException("Instant courses require one session");
+      const duration = +sessions[0].endsAt - +sessions[0].startsAt;
+      sessions[0] = { startsAt: new Date(now), endsAt: new Date(now + duration) };
+    }
     for (const [index, s] of sessions.entries()) {
       const minutes = (s.endsAt.getTime() - s.startsAt.getTime()) / 60_000;
       if (!Number.isInteger(minutes) || minutes < 30 || minutes > 240) throw new BadRequestException("Each session must last 30 to 240 whole minutes");
-      if (s.startsAt.getTime() <= now) throw new BadRequestException("Sessions must start in the future");
+      if (!input.startNow && s.startsAt.getTime() <= now) throw new BadRequestException("Sessions must start in the future");
       if (index && sessions[index - 1].endsAt > s.startsAt) throw new BadRequestException("Sessions must not overlap");
     }
     const profile = await this.db.tutorProfile.findUnique({ where: { userId: tutor.id }, select: { status: true, currency: true } });
@@ -128,7 +132,7 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
       const course = await this.lockGroupCourse(tx, courseId);
       if (course.tutorId === student.id) throw new BadRequestException("Tutors cannot enrol in their own course");
       if (course.status !== "OPEN") throw new ConflictException(course.status === "STARTED" ? "This course is full or has already started" : "This course was cancelled");
-      if (!course.sessions.length || course.sessions[0].startsAt <= new Date()) throw new ConflictException("Enrolment has closed");
+      if (!course.sessions.length || course.sessions[0].endsAt <= new Date()) throw new ConflictException("Enrolment has closed");
       const tutorProfile = await tx.tutorProfile.findUnique({ where: { userId: course.tutorId }, select: { status: true, user: { select: { status: true } } } });
       if (tutorProfile?.status !== "APPROVED" || tutorProfile.user.status !== "ACTIVE") throw new NotFoundException("Course not available");
 
@@ -188,7 +192,7 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
       const course = await this.lockGroupCourse(tx, courseId);
       if (course.tutorId !== tutor.id) throw new ForbiddenException("Only the course tutor can start it");
       if (course.status !== "OPEN") throw new ConflictException("Only an open course can be started");
-      if (course.sessions[0].startsAt <= new Date()) throw new ConflictException("The first session has already begun");
+      if (course.sessions[0].endsAt <= new Date()) throw new ConflictException("The first session has ended");
       if (!(await tx.courseEnrollment.count({ where: { courseId, status: "ACTIVE" } }))) throw new ConflictException("No students are enrolled yet");
       await tx.course.update({ where: { id: courseId }, data: { status: "STARTED", startedAt: new Date() } });
       await tx.auditLog.create({ data: { actorId: tutor.id, action: "course.started", resourceType: "Course", resourceId: courseId } });
@@ -200,7 +204,7 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
     return this.db.$transaction(async (tx) => {
       const course = await this.lockGroupCourse(tx, courseId);
       if (course.tutorId !== tutor.id) throw new ForbiddenException("Only the course tutor can cancel it");
-      if (course.sessions[0].startsAt <= new Date()) throw new ConflictException("A course cannot be cancelled after its first session begins");
+      if ((course.status === "OPEN" ? course.sessions[0].endsAt : course.sessions[0].startsAt) <= new Date()) throw new ConflictException("A course cannot be cancelled after its first session begins");
       return this.cancelInTx(tx, courseId, tutor.id, "ألغى المعلّم الكورس");
     });
   }
@@ -208,7 +212,7 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
   private async cancelInTx(tx: Tx, courseId: string, actorId: string | null, reason: string) {
     const now = new Date();
     const updated = await tx.course.updateMany({
-      where: { id: courseId, kind: "GROUP", status: { in: [...LIVE_COURSE] } },
+      where: { id: courseId, kind: "GROUP", status: actorId ? { in: [...LIVE_COURSE] } : "OPEN" },
       data: { status: "CANCELLED", cancelledAt: now, cancellationReason: reason },
     });
     if (updated.count !== 1) throw new ConflictException("This course is already cancelled");

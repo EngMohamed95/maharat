@@ -11,7 +11,6 @@ export type Tutor = {
   userId: string;
   headline: string;
   biography: string;
-  hourlyRateMinor: number;
   currency: string;
   averageRating: number | string | null;
   reviewCount: number;
@@ -50,7 +49,7 @@ export function useTutors() {
   );
   return { rows, languages, status, reload: () => retry((n) => n + 1) };
 }
-const empty = { duration: "", language: "all", q: "", rating: "", max: "", sort: "", page: "1" };
+const empty = { duration: "", language: "all", q: "", rating: "", sort: "", page: "1" };
 type Filters = typeof empty;
 const normalize = (s: string) =>
   s
@@ -97,7 +96,6 @@ export function Directory({
     if (available && !available.has(r.userId)) return false;
     if (f.language !== "all" && !r.languages.some((l) => l.language.code === f.language)) return false;
     if (
-      (f.max && r.hourlyRateMinor > Number(f.max) * 100) ||
       (f.rating && Number(r.averageRating) < Number(f.rating))
     )
       return false;
@@ -111,14 +109,7 @@ export function Directory({
     );
     return words.every((w) => text.includes(w));
   });
-  if (f.sort)
-    results.sort((a, b) =>
-      f.sort === "rating"
-        ? Number(b.averageRating) - Number(a.averageRating)
-        : f.sort === "price"
-          ? a.hourlyRateMinor - b.hourlyRateMinor
-          : 0,
-    );
+  if (f.sort === "rating") results.sort((a,b) => Number(b.averageRating) - Number(a.averageRating));
   const total = Math.ceil(results.length / 6),
     page = Math.max(1, Math.min(total, Math.floor(Number(f.page)) || 1));
   const filters = (
@@ -133,16 +124,6 @@ export function Directory({
             </option>
           ))}
         </select>
-      </label>
-      <label>
-        {t("أقصى سعر للساعة", "Max hourly rate")}
-        <input
-          type="number"
-          min={0}
-          placeholder={t("أي سعر", "Any price")}
-          value={f.max}
-          onChange={(e) => update({ max: e.target.value })}
-        />
       </label>
       <label>
         {t("متاح خلال أسبوعين", "Within 2 weeks")}
@@ -167,13 +148,12 @@ export function Directory({
         {t("الترتيب", "Sort by")}
         <select value={f.sort} onChange={(e) => update({ sort: e.target.value })}>
           <option value="">{t("الافتراضي", "Default")}</option>
-          <option value="price">{t("الأقل سعرًا", "Lowest price")}</option>
           <option value="rating">{t("الأعلى تقييمًا", "Top rated")}</option>
         </select>
       </label>
     </div>
   );
-  const active = (["duration", "language", "q", "rating", "max", "sort"] as const).filter(
+  const active = (["duration", "language", "q", "rating", "sort"] as const).filter(
     (k) => f[k] !== empty[k],
   );
   const lang = languages.find((l) => l.code === f.language);
@@ -212,8 +192,7 @@ export function Directory({
                   ? t(lang.nameAr, lang.nameEn)
                   : k === "duration"
                     ? f.duration + t(" دقيقة", " min")
-                    : k === "max"
-                      ? "≤ " + f.max
+
                       : k === "rating"
                         ? f.rating + "+ ★"
                         : k === "sort"
@@ -289,12 +268,7 @@ export function Directory({
                     </Sheet>
                   )}
                 </div>
-                <div className="rate">
-                  <b dir="ltr">
-                    {r.hourlyRateMinor / 100} {r.currency}
-                  </b>{" "}
-                  / {t("٦٠ دقيقة", "60 min")}
-                </div>
+                <div className="rate">{t("مجاني", "Free")}</div>
                 <div className="grid grid-cols-2 gap-2">
                   <Link className="btn outline-btn" href={base + r.userId}>
                     {t("عرض الملف", "View profile")}

@@ -9,7 +9,6 @@ import {
   apiGet,
   apiMutate,
   formatDateTime,
-  formatMoney,
   stateFromError,
   type LoadState,
 } from "../lib/api";
@@ -20,17 +19,15 @@ type Booking = {
   status: string;
   startsAt: string;
   endsAt: string;
-  priceMinor: number;
   currency: string;
   student: { displayName: string };
   tutor: { displayName: string };
-  payments: { status: string }[];
 };
 
 const statusStyles: Record<string, { label: string; className: string }> = {
   CONFIRMED: { label: localText("مؤكد", "Confirmed"), className: "bg-emerald-50 text-emerald-700" },
   PENDING_PAYMENT: {
-    label: localText("بانتظار الدفع", "Awaiting payment"),
+    label: localText("قيد الانتظار", "Pending"),
     className: "bg-amber-50 text-amber-700",
   },
   COMPLETED: { label: localText("مكتمل", "Completed"), className: "bg-sky-50 text-sky-700" },
@@ -75,8 +72,7 @@ export function BookingFeed({ role, onChange }: { role: "student" | "tutor" | "a
       action === "cancel" &&
       !window.confirm(
         tx(
-          "هل تريد إلغاء هذا الدرس؟ سيُسترد المبلغ التجريبي بالكامل.",
-          "Cancel this lesson? The full test payment will be refunded.",
+          "هل تريد إلغاء هذا الدرس؟", "Cancel this lesson?",
         ),
       )
     )
@@ -175,7 +171,6 @@ export function BookingFeed({ role, onChange }: { role: "student" | "tutor" | "a
               label: booking.status,
               className: "bg-ink/5 text-ink/50",
             };
-            const refunded = booking.payments.some((payment) => payment.status === "REFUNDED");
             const canCancel =
               ACTIVE.has(booking.status) && (role === "admin" || new Date(booking.startsAt).getTime() > now);
             const canComplete =
@@ -198,12 +193,6 @@ export function BookingFeed({ role, onChange }: { role: "student" | "tutor" | "a
                       <span className={`rounded-full px-3 py-1 text-xs font-bold ${status.className}`}>
                         {status.label}
                       </span>
-                      <p className="mt-2 text-sm font-black">
-                        {formatMoney(booking.priceMinor, booking.currency)}
-                        {refunded ? (
-                          <span className="mr-1 text-xs font-bold text-ink/40">{tx("(مسترد)", "(refunded)")}</span>
-                        ) : null}
-                      </p>
                     </div>
                     {role !== "admin" && (
                       <Link

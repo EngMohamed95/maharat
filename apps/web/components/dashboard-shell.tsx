@@ -9,7 +9,6 @@ import {
   Activity,
   UserRound,
   House,
-  Coins,
   ClipboardCheck,
   Settings,
   Video,
@@ -60,7 +59,6 @@ export function DashboardShell({
         { label: tx("الحجوزات", "Bookings"), href: "/tutor/lessons" },
         { label: tx("الطلاب والكورسات", "Students & courses"), href: "/tutor/courses" },
         { label: tx("الملف الشخصي", "Profile"), href: "/account" },
-        { label: tx("الأرباح", "Earnings"), href: "/tutor#earnings" },
         { label: tx("الإعدادات", "Settings"), href: "/account#security" },
       ],
     },
@@ -113,7 +111,6 @@ export function DashboardShell({
                   {
                     lessons: ClipboardCheck,
                     "tutor#schedule": CalendarDays,
-                    "tutor#earnings": Coins,
                     "account#security": Settings,
                     tutor: House,
                     admin: House,

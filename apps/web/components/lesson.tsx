@@ -4,7 +4,7 @@ import { localText } from "../lib/locale";
 
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { ApiError, apiGet, apiMutate, formatDateTime, formatMoney } from "../lib/api";
+import { ApiError, apiGet, apiMutate, formatDateTime } from "../lib/api";
 import { Classroom } from "./classroom";
 import { dashboardRole, useAccount } from "./account";
 import { DashboardShell } from "./dashboard-shell";
@@ -23,8 +23,6 @@ type Details = {
   student: Person;
   tutor: Person;
   currency: string;
-  priceMinor: number;
-  payments: { status: string }[];
   review: { rating: number; comment: string } | null;
   lessonSession: { tutorNotes: string | null } | null;
 };
@@ -34,7 +32,7 @@ const labels: Record<string, string> = {
   CANCELLED: localText("الحجز ملغي", "Booking cancelled"),
   EXPIRED: localText("انتهت مهلة الحجز", "Booking expired"),
   COMPLETED: localText("اكتمل الدرس", "Lesson completed"),
-  PENDING_PAYMENT: localText("بانتظار الدفع", "Awaiting payment"),
+  PENDING_PAYMENT: localText("قيد الانتظار", "Pending"),
 };
 
 function calendar(b: Details) {
@@ -141,7 +139,7 @@ export function Lesson({ id, confirmed, join }: { id: string; confirmed: boolean
     if (type === "complete" && !confirm(tx("تأكيد إتمام الدرس؟", "Mark lesson complete?"))) return;
     if (
       type === "cancel" &&
-      !confirm(tx("إلغاء الدرس واسترداد المبلغ التجريبي بالكامل؟", "Cancel and refund the full test payment?"))
+      !confirm(tx("إلغاء الدرس؟", "Cancel lesson?"))
     )
       return;
     setBusy(true);
@@ -202,11 +200,6 @@ export function Lesson({ id, confirmed, join }: { id: string; confirmed: boolean
   const open = !!b.token && active && now >= start - 600000 && !ended;
   const student = b.side === "student";
   const other = student ? b.tutor : b.student;
-  const payment = b.payments.some((p) => p.status === "REFUNDED")
-    ? tx("مسترد", "Refunded")
-    : b.payments.some((p) => p.status === "CAPTURED")
-      ? tx("مدفوع", "Paid")
-      : tx("غير مدفوع", "Unpaid");
   const heading = active
     ? ended
       ? tx("انتهى وقت الدرس", "Lesson ended")
@@ -261,8 +254,6 @@ export function Lesson({ id, confirmed, join }: { id: string; confirmed: boolean
             {[
               [tx("بتوقيت القاهرة", "Cairo time"), formatDateTime(b.startsAt)],
               [tx("المدة", "Length"), (end - start) / 60000 + tx(" دقيقة", " min")],
-              [tx("قيمة الدرس", "Lesson fee"), formatMoney(b.priceMinor, b.currency)],
-              [tx("الدفع التجريبي", "Test payment"), payment],
             ].map(([label, value]) => (
               <div key={label} className="flex flex-wrap justify-between gap-2 py-4">
                 <dt>{label}</dt>
@@ -329,8 +320,7 @@ export function Lesson({ id, confirmed, join }: { id: string; confirmed: boolean
               <p className="mt-4 text-sm leading-7 text-white/80">
                 {!b.token
                   ? tx(
-                      "الدخول غير متاح. يلزم تأكيد الدفع وتفعيل رابط الحصة.",
-                      "Payment confirmation and an active link are required.",
+                      "رابط الحصة غير متاح حاليًا.", "The classroom link is currently unavailable.",
                     )
                   : open
                     ? tx(

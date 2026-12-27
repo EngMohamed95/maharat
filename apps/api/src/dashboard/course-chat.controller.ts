@@ -1,4 +1,3 @@
-import { freeSeat } from "./free-seat";
 import { Body, Controller, Get, Injectable, NotFoundException, Param, ParseUUIDPipe, Post } from "@nestjs/common";
 import { IsIn, IsString, Matches, MaxLength } from "class-validator";
 import { randomUUID } from "node:crypto";
@@ -51,19 +50,15 @@ export class CourseChatController {
   private async check(id:string,user:AuthenticatedUser) {
     const course=await this.db.course.findUnique({
       where:{id},
-      select:{kind:true,status:true,tutorId:true,priceMinor:true,enrollments:{
+      select:{kind:true,status:true,tutorId:true,enrollments:{
         where:{studentId:user.id},
-        select:{status:true,refundedAt:true,cancelledAt:true,priceMinor:true,paidAt:true,paymentReference:true},
+        select:{status:true,refundedAt:true,cancelledAt:true},
       }},
     });
     if(!course || course.kind!=="GROUP" || !["OPEN","STARTED"].includes(course.status)) throw new NotFoundException();
     if(course.tutorId===user.id) return true;
     const seat=course.enrollments[0];
     if(!seat || seat.status!=="ACTIVE" || seat.refundedAt || seat.cancelledAt) throw new NotFoundException();
-    const free=freeSeat(course.priceMinor, seat);
-    const paid=course.priceMinor!==null && course.priceMinor>0 && seat.priceMinor===course.priceMinor &&
-      seat.paidAt.getTime()<=Date.now() && (process.env.NODE_ENV==="development" || !/^mock/i.test(seat.paymentReference));
-    if(!free && !paid) throw new NotFoundException();
     return false;
   }
 

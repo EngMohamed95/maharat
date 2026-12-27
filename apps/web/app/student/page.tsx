@@ -1,12 +1,12 @@
 "use client";
-import { Video, Clock, Users, Coins } from "lucide-react";
+import { Video, Clock, Users } from "lucide-react";
 import { Schedule } from "../../components/calendar";
 import { useText } from "../../components/ui";
 
 import Link from "next/link";
 import { AccessNotice, DashboardShell, Panel, StatCard, StatSkeleton } from "../../components/dashboard-shell";
 import { useDashboard } from "../../components/use-dashboard";
-import { formatDateTime, formatMoneyList, formatRelative } from "../../lib/api";
+import { formatDateTime, formatRelative } from "../../lib/api";
 
 export default function StudentDashboard() {
   const tx = useText();
@@ -51,13 +51,6 @@ export default function StudentDashboard() {
               label={tx("معلّموك", "Your tutors")}
               value={String(stats.distinctTutors)}
               detail={tx("معلّمون حجزت معهم", "Tutors booked")}
-            />
-            <StatCard
-              icon={Coins}
-              label={tx("إجمالي المدفوع", "Total paid")}
-              value={formatMoneyList(stats.spent)}
-              detail={tx("دفع تجريبي محلي", "Local test payment")}
-              tone="dark"
             />
           </div>
           <div className="overview-body">

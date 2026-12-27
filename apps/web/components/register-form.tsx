@@ -38,7 +38,6 @@ export function RegisterForm({ applying, tutor }: { applying: boolean; tutor?: s
       kind: teacher ? "tutor" : "student",
       ...(teacher
         ? {
-            rate: Number(fields.rate),
             day: Number(fields.day),
             hour: Number(fields.hour),
             headline: String(fields.headline).trim(),
@@ -210,11 +209,6 @@ export function RegisterForm({ applying, tutor }: { applying: boolean; tutor?: s
                   <option value="es">{tx("الإسبانية", "Spanish")}</option>
                 </select>
               </label>
-              <label>
-                {tx("سعر الساعة بالدولار", "Hourly rate in USD")}
-                <input className={input} {...bind("rate")} type="number" required min={1} max={1000} />
-              </label>
-              {hint("rate")}
               <label>
                 {tx("يوم التدريس", "Teaching day")}
                 <select className={input} name="day">

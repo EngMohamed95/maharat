@@ -1,7 +1,6 @@
 import { scheduled } from "../tutors/availability";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { createHash } from "node:crypto";
-import { BookingStatus, LessonStatus, PaymentEventType, PaymentStatus, RefundStatus, RoleName, TutorProfileStatus } from "../generated/prisma/enums";
+import { BookingStatus, LessonStatus, RoleName, TutorProfileStatus } from "../generated/prisma/enums";
 import { PrismaService } from "../prisma/prisma.service";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CreateBookingDto } from "./dto/create-booking.dto";
@@ -29,26 +28,15 @@ export class BookingsService {
 
     if (!scheduled(tutor, startsAt, endsAt)) throw new BadRequestException("الموعد خارج أوقات عمل المعلّم");
 
-    const priceMinor = Math.round((tutor.hourlyRateMinor * durationMinutes) / 60);
-    const commissionBasisPoints = 1500;
-    const platformFeeMinor = Math.round((priceMinor * commissionBasisPoints) / 10_000);
-    const tutorEarningsMinor = priceMinor - platformFeeMinor;
-    const baseKey = `mock-${createHash("sha256")
-      .update(`${student.id}:${dto.tutorId}:${dto.type}:${startsAt.toISOString()}:${endsAt.toISOString()}`)
-      .digest("hex")}`;
-
     // Serializable transactions may abort on unrelated concurrent writes (40001/P2034); retry those a few times.
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await this.createInTransaction(student, dto, { startsAt, endsAt, priceMinor, commissionBasisPoints, platformFeeMinor, tutorEarningsMinor, currency: tutor.currency, baseKey });
+        return await this.createInTransaction(student, dto, { startsAt, endsAt, currency: tutor.currency });
       } catch (error) {
         const message = String(error);
         const prismaCode = typeof error === "object" && error !== null && "code" in error ? (error as { code?: unknown }).code : undefined;
         if (message.includes("no_active_overlap") || message.includes("exclusion constraint")) {
           throw new ConflictException("This time overlaps an active booking for the tutor or student");
-        }
-        if (prismaCode === "P2002" && message.includes("idempotencyKey")) {
-          throw new ConflictException("An identical booking request is already being processed");
         }
         if (prismaCode === "P2034" || message.includes("write conflict") || message.includes("could not serialize")) {
           if (attempt < 3) continue;
@@ -62,14 +50,12 @@ export class BookingsService {
   private createInTransaction(
     student: AuthenticatedUser,
     dto: CreateBookingDto,
-    quote: { startsAt: Date; endsAt: Date; priceMinor: number; commissionBasisPoints: number; platformFeeMinor: number; tutorEarningsMinor: number; currency: string; baseKey: string },
+    quote: { startsAt: Date; endsAt: Date; currency: string },
   ) {
-    const { startsAt, endsAt, priceMinor, commissionBasisPoints, platformFeeMinor, tutorEarningsMinor, currency, baseKey } = quote;
+    const { startsAt, endsAt, currency } = quote;
     return this.prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM \`User\` WHERE id IN (${student.id}, ${dto.tutorId}) ORDER BY id FOR UPDATE`;
-        // A replay of the same request returns the still-active booking. Once that booking is cancelled or
-        // expired, the same request may book the slot again under a new attempt-suffixed key. The lookup uses
-        // the indexed booking columns (not a LIKE scan of Payment) to keep serializable predicate locks narrow.
+        // The participant locks serialize duplicate requests.
         if (dto.courseId) {
           // Only one-to-one (PRIVATE) courses take individual bookings; group courses use enrolment.
           const course = await tx.course.findFirst({where:{id:dto.courseId,tutorId:dto.tutorId,kind:"PRIVATE"},select:{id:true}});
@@ -82,7 +68,6 @@ export class BookingsService {
         const active = previous.find((row) => row.status === BookingStatus.PENDING_PAYMENT || row.status === BookingStatus.CONFIRMED);
         if (active && active.courseId !== (dto.courseId ?? null)) throw new ConflictException("Time already reserved");
         if (active) return tx.booking.findUniqueOrThrow({ where: { id: active.id }, include: this.bookingInclude });
-        const idempotencyKey = previous.length ? `${baseKey}-${previous.length}` : baseKey;
         // Check both group and private lessons under the participant locks.
         if (await scheduleConflict(tx, { tutorId: dto.tutorId, studentId: student.id }, [{ startsAt, endsAt }])) {
           throw new ConflictException("This time overlaps an active booking for the tutor or student");
@@ -94,44 +79,20 @@ export class BookingsService {
             tutorId: dto.tutorId,
             courseId: dto.courseId,
             type: dto.type,
-            status: BookingStatus.PENDING_PAYMENT,
+            status: BookingStatus.CONFIRMED,
             startsAt,
             endsAt,
             timeZone: "Africa/Cairo",
-            priceMinor,
-            currency: currency,
-            commissionBasisPoints,
-            platformFeeMinor,
-            tutorEarningsMinor,
-            paymentHoldExpiresAt: new Date(Date.now() + 10 * 60_000),
-          },
-        });
-        const payment = await tx.payment.create({
-          data: {
-            bookingId: booking.id,
-            provider: "DEVELOPMENT_MOCK",
-            providerReference: `mock_${booking.id}`,
-            status: PaymentStatus.CAPTURED,
-            amountMinor: priceMinor,
-            currency: currency,
-            idempotencyKey,
-            authorizedAt: new Date(),
-            capturedAt: new Date(),
-          },
-        });
-        await tx.paymentEvent.create({
-          data: {
-            paymentId: payment.id,
-            type: PaymentEventType.CAPTURED,
-            providerEventId: `mock_event_${booking.id}`,
-            payload: { developmentStub: true },
-            occurredAt: new Date(),
+            priceMinor: 0,
+            currency,
+            commissionBasisPoints: 0,
+            platformFeeMinor: 0,
+            tutorEarningsMinor: 0,
           },
         });
         await tx.lessonSession.create({ data: { bookingId: booking.id, status: LessonStatus.SCHEDULED } });
-        return tx.booking.update({
+        return tx.booking.findUniqueOrThrow({
           where: { id: booking.id },
-          data: { status: BookingStatus.CONFIRMED, paymentHoldExpiresAt: null },
           include: this.bookingInclude,
         });
       }, { isolationLevel: "Serializable" });
@@ -149,7 +110,7 @@ export class BookingsService {
   async cancel(user: AuthenticatedUser, id: string) {
     const isAdmin = user.roles.includes(RoleName.ADMIN);
     return this.prisma.$transaction(async (tx) => {
-      const booking = await tx.booking.findUnique({ where: { id }, include: { payments: true } });
+      const booking = await tx.booking.findUnique({ where: { id } });
       if (!booking) throw new NotFoundException("Booking not found");
       const owns = booking.studentId === user.id || booking.tutorId === user.id || isAdmin;
       if (!owns) throw new ForbiddenException("You cannot modify this booking");
@@ -165,31 +126,6 @@ export class BookingsService {
       if (updated.count !== 1) throw new ConflictException("Only active bookings can be cancelled");
 
       await tx.lessonSession.updateMany({ where: { bookingId: id, status: LessonStatus.SCHEDULED }, data: { status: LessonStatus.CANCELLED } });
-
-      // Development mock: a cancelled lesson that has not started is refunded in full.
-      for (const payment of booking.payments.filter((row) => row.status === PaymentStatus.CAPTURED)) {
-        const refund = await tx.refund.create({
-          data: {
-            paymentId: payment.id,
-            providerReference: `mock_refund_${payment.id}`,
-            status: RefundStatus.COMPLETED,
-            amountMinor: payment.amountMinor,
-            currency: payment.currency,
-            reason: `Booking cancelled by ${cancelledBy}`,
-            completedAt: now,
-          },
-        });
-        await tx.payment.update({ where: { id: payment.id }, data: { status: PaymentStatus.REFUNDED } });
-        await tx.paymentEvent.create({
-          data: {
-            paymentId: payment.id,
-            type: PaymentEventType.REFUND_COMPLETED,
-            providerEventId: `mock_refund_event_${refund.id}`,
-            payload: { developmentStub: true, refundId: refund.id },
-            occurredAt: now,
-          },
-        });
-      }
 
       await tx.auditLog.create({
         data: { actorId: user.id, action: "booking.cancelled", resourceType: "Booking", resourceId: id, metadata: { cancelledBy } },
@@ -230,7 +166,6 @@ export class BookingsService {
     student: { select: { id: true, displayName: true } },
     tutor: { select: { id: true, displayName: true, tutorProfile: { select: { slug: true, headline: true } } } },
     lessonSession: true,
-    payments: { select: { id: true, status: true, provider: true } },
   } as const;
 }
 

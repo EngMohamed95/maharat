@@ -8,7 +8,6 @@ import {
   apiGet,
   apiMutate,
   formatDateTime,
-  formatMoney,
   formatRelative,
   stateFromError,
   type LoadState,
@@ -27,7 +26,6 @@ type Application = {
     email: string;
     tutorProfile: {
       headline: string;
-      hourlyRateMinor: number;
       currency: string;
       languages: { language: { code: string; nameAr: string } }[];
     } | null;
@@ -140,7 +138,7 @@ export function TutorApplications({
             <thead>
               <tr className="border-b border-ink/10 text-xs text-ink/40">
                 <th className="pb-3 font-bold">{tx("المتقدم", "Applicant")}</th>
-                <th className="pb-3 font-bold">{tx("اللغة والسعر", "Language and price")}</th>
+                <th className="pb-3 font-bold">{tx("اللغة", "Language")}</th>
                 <th className="pb-3 font-bold">{tx("وقت التقديم", "Submitted")}</th>
                 <th className="pb-3 font-bold">
                   {status === "SUBMITTED" ? tx("القرار", "Decision") : tx("المراجعة", "Review")}
@@ -158,7 +156,7 @@ export function TutorApplications({
                         {profile?.headline ?? tx("لا يوجد ملف تعريفي", "No profile")}
                       </p>
                     </td>
-                    <td data-label={tx("اللغة والسعر", "Language and price")} className="py-4 text-ink/60">
+                    <td data-label={tx("اللغة", "Language")} className="py-4 text-ink/60">
                       {profile ? (
                         <>
                           <p>
@@ -171,10 +169,6 @@ export function TutorApplications({
                                 ),
                               )
                               .join(tx("، ", ", ")) || "—"}
-                          </p>
-                          <p className="mt-1 font-bold">
-                            {formatMoney(profile.hourlyRateMinor, profile.currency)}
-                            {tx(" / ساعة", " / hour")}
                           </p>
                         </>
                       ) : (

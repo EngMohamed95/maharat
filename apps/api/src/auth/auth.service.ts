@@ -37,7 +37,7 @@ export class AuthService {
             tutorProfile: { create: {
               slug: randomBytes(16).toString("hex"), headline: dto.headline.trim(),
               biography: dto.biography.trim(), timeZone, status: "PENDING_APPROVAL",
-              hourlyRateMinor: dto.rate * 100, currency: "USD",
+              hourlyRateMinor: 0, currency: "USD",
               languages: { create: { language: { connect: { code: dto.language } }, proficiency: 5 } },
               availabilityRules: { create: {
                 dayOfWeek: dto.day, startMinute: dto.hour * 60, endMinute: (dto.hour + 2) * 60,

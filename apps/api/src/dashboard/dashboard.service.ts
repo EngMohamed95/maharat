@@ -4,7 +4,7 @@ import { ApplicationStatus, BookingStatus, RoleName, TutorProfileStatus, UserSta
 import { PrismaService } from "../prisma/prisma.service";
 
 const ACTIVE = [BookingStatus.PENDING_PAYMENT, BookingStatus.CONFIRMED];
-const EARNING = [BookingStatus.CONFIRMED, BookingStatus.COMPLETED];
+const ATTENDED = [BookingStatus.CONFIRMED, BookingStatus.COMPLETED];
 
 function minutesBetween(startsAt: Date, endsAt: Date) {
   return Math.round((endsAt.getTime() - startsAt.getTime()) / 60_000);
@@ -38,10 +38,6 @@ function dayRange(now: Date) {
   return { start: zonedMidnight(year, month, day), end: zonedMidnight(year, month, day + 1) };
 }
 
-function monthRange(now: Date) {
-  const { year, month } = zonedParts(now);
-  return { start: zonedMidnight(year, month, 1), end: zonedMidnight(year, month + 1, 1) };
-}
 
 @Injectable()
 export class DashboardService {
@@ -60,7 +56,7 @@ export class DashboardService {
 
   private async student(user: AuthenticatedUser) {
     const now = new Date();
-    const [upcoming, completed, tutors, spent] = await Promise.all([
+    const [upcoming, completed, tutors] = await Promise.all([
       this.prisma.booking.findMany({
         where: { studentId: user.id, status: { in: ACTIVE }, startsAt: { gt: now } },
         select: { id:true, startsAt: true, endsAt: true, tutor: { select: { displayName: true } } },
@@ -71,14 +67,9 @@ export class DashboardService {
         select: { startsAt: true, endsAt: true },
       }),
       this.prisma.booking.findMany({
-        where: { studentId: user.id, status: { in: EARNING } },
+        where: { studentId: user.id, status: { in: ATTENDED } },
         distinct: ["tutorId"],
         select: { tutorId: true },
-      }),
-      this.prisma.booking.groupBy({
-        by: ["currency"],
-        where: { studentId: user.id, status: { in: EARNING } },
-        _sum: { priceMinor: true },
       }),
     ]);
     const next = upcoming[0];
@@ -91,7 +82,6 @@ export class DashboardService {
         completedLessons: completed.length,
         learningMinutes: completed.reduce((total, row) => total + minutesBetween(row.startsAt, row.endsAt), 0),
         distinctTutors: tutors.length,
-        spent: spent.map((row) => ({ currency: row.currency, amountMinor: row._sum.priceMinor ?? 0 })),
       },
     };
   }
@@ -99,15 +89,13 @@ export class DashboardService {
   private async tutor(user: AuthenticatedUser) {
     const now = new Date();
     const { start: dayStart, end: dayEnd } = dayRange(now);
-    const month = monthRange(now);
-    const [profile, today, upcomingCount, students, earnings] = await Promise.all([
+    const [profile, today, upcomingCount, students] = await Promise.all([
       this.prisma.tutorProfile.findUnique({
         where: { userId: user.id },
         select: {
           status: true,
           headline: true,
           biography: true,
-          hourlyRateMinor: true,
           currency: true,
           averageRating: true,
           reviewCount: true,
@@ -120,14 +108,9 @@ export class DashboardService {
       }),
       this.prisma.booking.count({ where: { tutorId: user.id, status: { in: ACTIVE }, startsAt: { gt: now } } }),
       this.prisma.booking.findMany({
-        where: { tutorId: user.id, status: { in: EARNING } },
+        where: { tutorId: user.id, status: { in: ATTENDED } },
         distinct: ["studentId"],
         select: { studentId: true },
-      }),
-      this.prisma.booking.groupBy({
-        by: ["currency"],
-        where: { tutorId: user.id, status: { in: EARNING }, startsAt: { gte: month.start, lt: month.end } },
-        _sum: { tutorEarningsMinor: true },
       }),
     ]);
 
@@ -135,7 +118,6 @@ export class DashboardService {
       ? [
           { key: "headline", done: profile.headline.trim().length >= 10 },
           { key: "biography", done: profile.biography.trim().length >= 50 },
-          { key: "rate", done: profile.hourlyRateMinor > 0 },
           { key: "languages", done: profile._count.languages > 0 },
           { key: "availability", done: profile._count.availabilityRules > 0 },
           { key: "approved", done: profile.status === TutorProfileStatus.APPROVED },
@@ -153,7 +135,6 @@ export class DashboardService {
         activeStudents: students.length,
         averageRating: profile?.averageRating ? Number(profile.averageRating) : null,
         reviewCount: profile?.reviewCount ?? 0,
-        monthEarnings: earnings.map((row) => ({ currency: row.currency, amountMinor: row._sum.tutorEarningsMinor ?? 0 })),
         profileStatus: profile?.status ?? null,
         currency: profile?.currency ?? null,
         profileCompleteness: completeness,
@@ -166,7 +147,7 @@ export class DashboardService {
     const now = new Date();
     const { start: dayStart, end: dayEnd } = dayRange(now);
     const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60_000);
-    const [totalUsers, newUsers, activeTutors, pendingApplications, bookingsToday, completedCount, finishedCount, volume] = await Promise.all([
+    const [totalUsers, newUsers, activeTutors, pendingApplications, bookingsToday, completedCount, finishedCount] = await Promise.all([
       this.prisma.user.count({ where: { status: UserStatus.ACTIVE } }),
       this.prisma.user.count({ where: { createdAt: { gte: weekAgo } } }),
       this.prisma.tutorProfile.count({ where: { status: TutorProfileStatus.APPROVED } }),
@@ -174,11 +155,6 @@ export class DashboardService {
       this.prisma.booking.count({ where: { status: { in: [...ACTIVE, BookingStatus.COMPLETED] }, startsAt: { gte: dayStart, lt: dayEnd } } }),
       this.prisma.booking.count({ where: { status: BookingStatus.COMPLETED } }),
       this.prisma.booking.count({ where: { status: { in: [BookingStatus.COMPLETED, BookingStatus.CANCELLED] } } }),
-      this.prisma.booking.groupBy({
-        by: ["currency"],
-        where: { status: { in: EARNING } },
-        _sum: { priceMinor: true, platformFeeMinor: true },
-      }),
     ]);
     return {
       role: RoleName.ADMIN,
@@ -190,11 +166,6 @@ export class DashboardService {
         pendingApplications,
         bookingsToday,
         completionRate: finishedCount ? Math.round((completedCount / finishedCount) * 100) : null,
-        grossVolume: volume.map((row) => ({
-          currency: row.currency,
-          amountMinor: row._sum.priceMinor ?? 0,
-          platformFeeMinor: row._sum.platformFeeMinor ?? 0,
-        })),
       },
     };
   }

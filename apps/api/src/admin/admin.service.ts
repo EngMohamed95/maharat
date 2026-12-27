@@ -31,7 +31,6 @@ export class AdminService {
             tutorProfile: {
               select: {
                 headline: true,
-                hourlyRateMinor: true,
                 currency: true,
                 status: true,
                 languages: { select: { language: { select: { code: true, nameAr: true, nameEn: true } } } },
@@ -286,14 +285,11 @@ export class AdminService {
           type: true,
           startsAt: true,
           endsAt: true,
-          priceMinor: true,
-          platformFeeMinor: true,
           currency: true,
           cancellationReason: true,
           createdAt: true,
           student: { select: { id: true, displayName: true, email: true } },
           tutor: { select: { id: true, displayName: true, email: true } },
-          payments: { select: { status: true } },
         },
       }),
       this.prisma.booking.count({ where }),

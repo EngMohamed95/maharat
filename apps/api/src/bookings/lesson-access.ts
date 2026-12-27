@@ -1,23 +1,6 @@
 import { NotFoundException } from "@nestjs/common";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
-export const paymentFields = {
-  priceMinor:true, currency:true,
-  payments:{select:{status:true, provider:true, amountMinor:true, currency:true, capturedAt:true,
-    refunds:{where:{status:"COMPLETED"},select:{id:true},take:1}}},
-} as const;
-
-type PaymentRecord = {
-  priceMinor:number; currency:string;
-  payments:{status:string;provider:string;amountMinor:number;currency:string;capturedAt:Date|null;refunds:{id:string}[]}[];
-};
-
-export function paid(b:PaymentRecord) {
-  return b.priceMinor>0 && b.payments.some(p=>p.status==="CAPTURED" && p.capturedAt &&
-    p.amountMinor===b.priceMinor && p.currency===b.currency && !p.refunds.length &&
-    (process.env.NODE_ENV==="development" || !/mock|test|sandbox/i.test(p.provider)));
-}
-
 function key() {
   const value=process.env.LESSON_LINK_KEY;
   if(!value || !/^[a-f0-9]{64}$/i.test(value)) return null;

@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, stateFromError, type LoadState } from "../lib/api";
 
-type Money = { currency: string; amountMinor: number };
 type SummaryUser = { id: string; displayName: string; email: string; roles: string[] };
 
 export type StudentSummary = {
@@ -15,7 +14,6 @@ export type StudentSummary = {
     completedLessons: number;
     learningMinutes: number;
     distinctTutors: number;
-    spent: Money[];
   };
 };
 
@@ -29,7 +27,6 @@ export type TutorSummary = {
     activeStudents: number;
     averageRating: number | null;
     reviewCount: number;
-    monthEarnings: Money[];
     profileStatus: string | null;
     profileCompleteness: number;
     profileChecklist: { key: string; done: boolean }[];
@@ -46,7 +43,6 @@ export type AdminSummary = {
     pendingApplications: number;
     bookingsToday: number;
     completionRate: number | null;
-    grossVolume: (Money & { platformFeeMinor: number })[];
   };
 };
 

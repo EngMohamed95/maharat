@@ -1,11 +1,10 @@
-import { freeSeat } from "../dashboard/free-seat";
 import { Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, ParseUUIDPipe, Post } from "@nestjs/common";
 import { IsInt, IsString, IsUUID, Max, MaxLength, Min, MinLength } from "class-validator";
 import { CurrentUser, Roles } from "../auth/auth.decorators";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { PrismaService } from "../prisma/prisma.service";
 
-import { paid, paymentFields, issueLink, readLink } from "./lesson-access";
+import { issueLink, readLink } from "./lesson-access";
 import { isUUID } from "class-validator";
 
 type Side = "student" | "tutor";
@@ -44,13 +43,13 @@ export class LessonsController {
         status: "CONFIRMED", startsAt: {lte:new Date(now + 60000)}, endsAt: {gt:new Date(now)},
       },
       select: {
-        ...paymentFields, id:true, startsAt:true, endsAt:true, studentId:true,
+        id:true, startsAt:true, endsAt:true, studentId:true,
         course:{select:{title:true}},
         student:{select:{displayName:true}}, tutor:{select:{displayName:true}},
       },
       orderBy:{startsAt:"asc"},
     });
-    return {now, lessons:bookings.filter(paid).map(b => ({
+    return {now, lessons:bookings.map(b => ({
       token:issueLink(b.id,user.id,b.endsAt),
       id:b.id, start:+b.startsAt, end:+b.endsAt, title:b.course?.title ?? "درس فردي",
       name:(b.studentId === user.id ? b.tutor : b.student).displayName,
@@ -63,7 +62,7 @@ export class LessonsController {
     const booking = await this.db.booking.findFirst({
       where: { id, OR:[{studentId:user.id},{tutorId:user.id}] },
       select: {
-        id:true, status:true, startsAt:true, endsAt:true, ...paymentFields,
+        id:true, status:true, startsAt:true, endsAt:true,
         course:{select:{id:true,title:true}},
         student:{select:{id:true,displayName:true}}, tutor:{select:{id:true,displayName:true}},
         lessonSession:{select:{tutorNotes:true}},
@@ -72,9 +71,9 @@ export class LessonsController {
     });
     if(!booking) throw new NotFoundException();
     const now = Date.now();
-    const token=paid(booking) && booking.status==="CONFIRMED" && +booking.endsAt>now
+    const token=booking.status==="CONFIRMED" && +booking.endsAt>now
       ? (id===value?issueLink(id,user.id,booking.endsAt):value) : null;
-    return {...booking, payments:booking.payments.map(({status})=>({status})),token, side:booking.student.id===user.id?"student":"tutor", now, canEnter:!!token && canEnter(booking,now)};
+    return {...booking, token, side:booking.student.id===user.id?"student":"tutor", now, canEnter:!!token && canEnter(booking,now)};
   }
 
   private roomId(token:string,userId:string) {
@@ -86,16 +85,16 @@ export class LessonsController {
   async live(@CurrentUser() user:AuthenticatedUser,@Param("courseId",ParseUUIDPipe) courseId:string) {
     const course=await this.db.course.findUnique({
       where:{id:courseId},
-      select:{title:true,kind:true,status:true,tutorId:true,priceMinor:true,
+      select:{title:true,kind:true,status:true,tutorId:true,
         tutor:{select:{displayName:true,status:true}},
         sessions:{orderBy:{endsAt:"desc"},take:1,select:{endsAt:true}},
-        enrollments:{where:{status:"ACTIVE"},take:2,select:{studentId:true,priceMinor:true,paymentReference:true,refundedAt:true,cancelledAt:true,
+        enrollments:{where:{status:"ACTIVE"},take:2,select:{studentId:true,refundedAt:true,cancelledAt:true,
           student:{select:{displayName:true,status:true}}}},
       },
     });
     const seat=course?.enrollments[0],endsAt=course?.sessions[0]?.endsAt;
     if(!course || course.kind!=="GROUP" || course.status!=="STARTED" ||
-      !endsAt || +endsAt<=Date.now() || course.enrollments.length!==1 || !seat || !freeSeat(course.priceMinor, seat) ||
+      !endsAt || +endsAt<=Date.now() || course.enrollments.length!==1 || !seat ||
       seat.refundedAt || seat.cancelledAt || seat.student.status!=="ACTIVE" || course.tutor.status!=="ACTIVE" ||
       (user.id!==course.tutorId && user.id!==seat.studentId)) throw new NotFoundException();
     const side:Side=user.id===course.tutorId?"tutor":"student";
@@ -110,10 +109,10 @@ export class LessonsController {
     }
     const booking = await this.db.booking.findFirst({
       where:{id,OR:[{studentId:user.id},{tutorId:user.id}]},
-      select:{...paymentFields,studentId:true,status:true,startsAt:true,endsAt:true},
+      select:{studentId:true,status:true,startsAt:true,endsAt:true},
     });
     if(!booking) throw new NotFoundException();
-    if(!paid(booking) || !canEnter(booking,Date.now())) throw new ConflictException("Classroom closed");
+    if(!canEnter(booking,Date.now())) throw new ConflictException("Classroom closed");
     const side:Side = booking.studentId===user.id?"student":"tutor";
     const room = this.rooms.get(id) ?? {};
     return {room,side,other:room[side==="tutor"?"student":"tutor"],endsAt:booking.endsAt};

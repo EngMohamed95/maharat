@@ -1,5 +1,5 @@
 "use client";
-import { Users, GraduationCap, CalendarDays, Coins } from "lucide-react";
+import { Users, GraduationCap, CalendarDays } from "lucide-react";
 import { useText } from "../../components/ui";
 
 import Link from "next/link";
@@ -8,7 +8,6 @@ import { ActivityFeed, TutorApplications } from "../../components/admin-panels";
 import { AccessNotice, DashboardShell, Panel, StatCard, StatSkeleton } from "../../components/dashboard-shell";
 import { AdminBookings } from "../../components/admin-bookings";
 import { useDashboard } from "../../components/use-dashboard";
-import { formatMoneyList } from "../../lib/api";
 
 export default function AdminDashboard() {
   const tx = useText();
@@ -58,12 +57,6 @@ export default function AdminDashboard() {
                   : `${tx("معدل الإكمال ", "Completion rate ")}${stats.completionRate}%`
               }
               tone="coral"
-            />
-            <StatCard
-              icon={Coins}
-              label={tx("حجم المنصة", "Gross volume")}
-              value={formatMoneyList(stats.grossVolume)}
-              detail={`${tx("عمولة ", "Fees ")}${formatMoneyList(stats.grossVolume.map((row) => ({ currency: row.currency, amountMinor: row.platformFeeMinor })))}${tx(" · بيانات دفع تجريبية", " · Test payments")}`}
             />
           </div>
           {stats.completionRate !== null && (

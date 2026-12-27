@@ -19,6 +19,7 @@ type Course = {
   title: string;
   description?: string;
   kind: "PRIVATE" | "GROUP";
+  status?: string;
   tutorId?: string;
   tutor?: { displayName: string };
   bookings: Lesson[];
@@ -104,6 +105,15 @@ export function Courses({ teaching = false, version }: { teaching?: boolean; ver
     return () => window.removeEventListener("focus", load);
   }, [load, version]);
 
+  const waiting = rows?.some(row => row.kind === "GROUP" && row.status === "OPEN");
+  useEffect(() => {
+    if (!waiting || creating) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void load();
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [waiting, creating, load]);
+
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -165,16 +175,14 @@ export function Courses({ teaching = false, version }: { teaching?: boolean; ver
                     "GROUP",
                     tx("كورس جماعي", "Group course"),
                     tx(
-                      "مجموعة بعدد وسعر ومواعيد تحددها، ويبدأ لما العدد يكتمل.",
-                      "Set capacity, price and schedule. Starts when full.",
+                      "افتح كورس مجاني الآن أو اختار مواعيد الحصص.", "Open a free course now or schedule sessions.",
                     ),
                   ],
                   [
                     "PRIVATE",
                     tx("دروس فردية", "Private lessons"),
                     tx(
-                      "الطالب يحجز درس لوحده في مواعيدك المتاحة بسعر ساعتك.",
-                      "Students book at your hourly rate during available times.",
+                      "الطالب يحجز درس مجاني في مواعيدك المتاحة.", "Students book free lessons during your available hours.",
                     ),
                   ],
                 ] as const
@@ -224,8 +232,7 @@ export function Courses({ teaching = false, version }: { teaching?: boolean; ver
                 </label>
                 <p className="font-normal">
                   {tx(
-                    "هيظهر الكورس في ملفك العام بسعر ساعتك ومواعيدك الحالية. كل طالب بيحجز درس فردي.",
-                    "Shown on your profile with your hourly rate and schedule. Students book individually.",
+                    "هيظهر الكورس في ملفك العام مع مواعيدك المتاحة.", "Shown on your profile with your schedule.",
                   )}
                 </p>
                 {error && (
@@ -250,7 +257,7 @@ export function Courses({ teaching = false, version }: { teaching?: boolean; ver
           <p className="text-sm leading-7 text-ink/70">
             {teaching
               ? tx(
-                  "أضف أول كورس: جماعي بعدد ومواعيد وسعر تحددها، أو دروس فردية يختارها الطالب وقت الحجز.",
+                  "أضف كورس جماعي أو دروس فردية مجانية.",
                   "Create a group course or offer private lessons.",
                 )
               : tx(

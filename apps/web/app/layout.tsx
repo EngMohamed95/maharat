@@ -21,7 +21,7 @@ import { LocaleProvider } from "../components/ui";
 export const metadata: Metadata = {
   icons: { icon: "/favicon.ico" },
   title: "مهارات | دروس فردية أونلاين",
-  description: "قارن بين المعلّمين واحجز درسك بالموعد والسعر المناسبين لك.",
+  description: "قارن بين المعلّمين واحجز درسك مجانًا في الموعد المناسب لك.",
 };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

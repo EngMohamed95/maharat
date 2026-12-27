@@ -198,8 +198,7 @@ export function BookingForm({
             {tutor.biography}
           </p>
           <p className="font-black">
-            {tutor.hourlyRateMinor / 100} {tutor.currency}
-            {tx(" / ساعة", " / hour")}
+            {tx("دروس مجانية", "Free lessons")}
           </p>
         </div>
       </article>
@@ -237,8 +236,7 @@ export function BookingForm({
                 <p className="whitespace-pre-wrap break-words rounded-xl bg-sand p-4 text-sm leading-6">
                   {course.description || course.title}
                   {tx(
-                    " · تأكيد الحجز يضيف الكورس لحسابك. السعر للدرس الحالي فقط.",
-                    " · Booking adds this course to your account. Price covers this lesson only.",
+                    " · تأكيد الحجز يضيف الكورس لحسابك.", " · Booking adds this course to your account.",
                   )}
                 </p>
               )}
@@ -332,10 +330,7 @@ export function BookingForm({
               </p>
             )}
             <p className="flex flex-wrap justify-between gap-2 font-bold">
-              <span>{tx("الإجمالي · دفع تجريبي", "Total · Test payment")}</span>
-              <b dir="ltr">
-                {(Math.round((tutor.hourlyRateMinor * duration) / 60) / 100).toFixed(2)} {tutor.currency}
-              </b>
+              {tx("الحجز مجاني", "Free booking")}
             </p>
           </div>
           <button

@@ -10,7 +10,6 @@ import { useDashboard } from "../../components/use-dashboard";
 const checklistLabels: Record<string, string> = {
   headline: localText("عنوان تعريفي واضح", "Clear headline"),
   biography: localText("نبذة تفصيلية (50 حرفًا على الأقل)", "Detailed bio (50 characters minimum)"),
-  rate: localText("سعر الساعة", "Hourly rate"),
   languages: localText("لغة تدريس واحدة على الأقل", "At least one teaching language"),
   availability: localText("أوقات إتاحة أسبوعية", "Weekly availability"),
   approved: localText("اعتماد الملف من الإدارة", "Admin approval"),
@@ -38,7 +37,7 @@ export default function TutorDashboard() {
           ? stats.todayLessons
             ? `${tx("لديك ", "You have ")}${stats.todayLessons}${tx(" من الدروس اليوم.", " lessons today.")}`
             : tx("لا توجد دروس مجدولة اليوم.", "No lessons scheduled today.")
-          : tx("جدولك وطلابك وأرباحك في مكان واحد.", "Your schedule, students and earnings.")
+          : tx("جدولك وطلابك في مكان واحد.", "Your schedule and students.")
       }
       user={data?.user}
     >

@@ -1,7 +1,7 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, IsIn, IsInt, IsISO8601, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsIn, IsInt, IsBoolean, IsISO8601, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from "class-validator";
 import { CurrentUser, Public, Roles } from "../auth/auth.decorators";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { PrismaService } from "../prisma/prisma.service";
@@ -15,10 +15,11 @@ class SessionDto {
 class CourseDto {
   @Length(2,120) @Matches(/\S.*\S/) title!:string;
   @IsString() @MaxLength(1000) description!:string;
-  /** PRIVATE (default): a label for one-to-one bookings. GROUP: fixed sessions, seats and one price per student. */
+  /** PRIVATE (default): a label for one-to-one bookings. GROUP: instant or scheduled sessions with limited seats. */
   @IsOptional() @IsIn(["PRIVATE","GROUP"]) kind?: "PRIVATE"|"GROUP";
   @ValidateIf((dto:CourseDto)=>dto.kind==="GROUP") @IsInt() @Min(2) @Max(100) capacity?: number;
-  @ValidateIf((dto:CourseDto)=>dto.kind==="GROUP") @IsInt() @Min(0) @Max(10_000_000) priceMinor?: number;
+  @IsOptional() @IsBoolean() startNow?: boolean;
+  @IsOptional() @IsInt() @Min(0) @Max(10_000_000) priceMinor?: number;
   @ValidateIf((dto:CourseDto)=>dto.kind==="GROUP") @ArrayMinSize(1) @ArrayMaxSize(60) @ValidateNested({each:true}) @Type(()=>SessionDto) sessions?: SessionDto[];
 }
 
@@ -39,7 +40,7 @@ export class CoursesController {
     if(title.length<2) throw new BadRequestException();
     try {
       if(dto.kind==="GROUP") {
-        return await this.groups.create(user,{title,description:dto.description.trim(),capacity:dto.capacity!,priceMinor:dto.priceMinor!,sessions:dto.sessions!});
+        return await this.groups.create(user,{title,description:dto.description.trim(),capacity:dto.capacity!,startNow:dto.startNow,sessions:dto.sessions!});
       }
       return await this.db.course.create({
         data:{tutorId:user.id,title,description:dto.description.trim()},
@@ -91,7 +92,7 @@ export class CoursesController {
   async openGroups() {
     await this.groups.expireUnstarted();
     const rows = await this.db.course.findMany({
-      where:{kind:"GROUP",status:"OPEN",sessions:{every:{startsAt:{gt:new Date()}}},
+      where:{kind:"GROUP",status:"OPEN",sessions:{every:{endsAt:{gt:new Date()}}},
         tutor:{status:"ACTIVE",tutorProfile:{status:"APPROVED"}}},
       select:{...groupFields,
         tutor:{select:{id:true,displayName:true,avatar:true,tutorProfile:{select:{headline:true}}}},

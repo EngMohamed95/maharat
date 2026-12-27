@@ -24,7 +24,6 @@ export class TutorsController {
         slug: true,
         headline: true,
         biography: true,
-        hourlyRateMinor: true,
         currency: true,
         averageRating: true,
         reviewCount: true,

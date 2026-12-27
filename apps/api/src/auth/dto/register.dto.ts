@@ -1,4 +1,4 @@
-import { IsIn, IsInt, Length, Matches, Max, Min, ValidateIf } from "class-validator";
+import { IsIn, IsInt, IsOptional, Length, Matches, Max, Min, ValidateIf } from "class-validator";
 import { LoginDto } from "./login.dto";
 
 const forTutor = (dto: RegisterDto) => dto.kind === "tutor";
@@ -9,7 +9,7 @@ export class RegisterDto extends LoginDto {
   @ValidateIf(forTutor) @Length(5,180) @Matches(/\S/) headline!: string;
   @ValidateIf(forTutor) @Length(20,3000) @Matches(/\S/) biography!: string;
   @ValidateIf(forTutor) @IsIn(["ar","en","fr","de","es"]) language!: string;
-  @ValidateIf(forTutor) @IsInt() @Min(1) @Max(1000) rate!: number;
+  @IsOptional() @IsInt() @Min(0) @Max(1000) rate?: number;
   @ValidateIf(forTutor) @IsInt() @Min(0) @Max(6) day!: number;
   @ValidateIf(forTutor) @IsInt() @Min(0) @Max(22) hour!: number;
 }

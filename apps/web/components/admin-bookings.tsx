@@ -8,7 +8,6 @@ import {
   apiGet,
   apiMutate,
   formatDateTime,
-  formatMoney,
   stateFromError,
   type LoadState,
 } from "../lib/api";
@@ -20,13 +19,10 @@ type AdminBooking = {
   type: string;
   startsAt: string;
   endsAt: string;
-  priceMinor: number;
-  platformFeeMinor: number;
   currency: string;
   cancellationReason: string | null;
   student: { displayName: string; email: string };
   tutor: { displayName: string; email: string };
-  payments: { status: string }[];
 };
 
 const statusFilters = [
@@ -34,12 +30,12 @@ const statusFilters = [
   ["CONFIRMED", localText("مؤكدة", "Confirmed")],
   ["COMPLETED", localText("مكتملة", "Completed")],
   ["CANCELLED", localText("ملغاة", "Cancelled")],
-  ["PENDING_PAYMENT", localText("بانتظار الدفع", "Awaiting payment")],
+  ["PENDING_PAYMENT", localText("قيد الانتظار", "Pending")],
   ["EXPIRED", localText("منتهية", "Expired")],
 ] as const;
 const statusStyles: Record<string, [string, string]> = {
   CONFIRMED: [localText("مؤكد", "Confirmed"), "bg-emerald-50 text-emerald-700"],
-  PENDING_PAYMENT: [localText("بانتظار الدفع", "Awaiting payment"), "bg-amber-50 text-amber-700"],
+  PENDING_PAYMENT: [localText("قيد الانتظار", "Pending"), "bg-amber-50 text-amber-700"],
   COMPLETED: [localText("مكتمل", "Completed"), "bg-sky-50 text-sky-700"],
   CANCELLED: [localText("ملغي", "Cancelled"), "bg-rose-50 text-rose-700"],
   EXPIRED: [localText("منتهي", "Expired"), "bg-ink/5 text-ink/50"],
@@ -48,12 +44,6 @@ const cancellationLabels: Record<string, string> = {
   "Cancelled by student": localText("ألغاه الطالب", "Cancelled by student"),
   "Cancelled by tutor": localText("ألغاه المعلّم", "Cancelled by tutor"),
   "Cancelled by admin": localText("ألغته الإدارة", "Cancelled by admin"),
-};
-const paymentLabels: Record<string, string> = {
-  CAPTURED: localText("مدفوع", "Paid"),
-  REFUNDED: localText("مسترد", "Refunded"),
-  PENDING: localText("معلّق", "Pending"),
-  FAILED: localText("فشل", "Failed"),
 };
 
 export function AdminBookings({ onChange }: { onChange?: () => void }) {
@@ -102,7 +92,7 @@ export function AdminBookings({ onChange }: { onChange?: () => void }) {
     if (
       action === "cancel" &&
       !window.confirm(
-        `${tx("إلغاء درس ", "Cancel lesson for ")}${booking.student.displayName}${tx(" مع ", " with ")}${booking.tutor.displayName}${tx("؟ سيُسترد المبلغ التجريبي بالكامل.", "? The full test payment will be refunded.")}`,
+        `${tx("إلغاء درس ", "Cancel lesson for ")}${booking.student.displayName}${tx(" مع ", " with ")}${booking.tutor.displayName}${tx("؟", "?")}`,
       )
     )
       return;
@@ -114,7 +104,7 @@ export function AdminBookings({ onChange }: { onChange?: () => void }) {
         ok: true,
         text:
           action === "cancel"
-            ? tx("تم إلغاء الحجز واسترداد المبلغ.", "Booking cancelled and payment refunded.")
+            ? tx("تم إلغاء الحجز.", "Booking cancelled.")
             : tx("تم تأكيد إتمام الدرس.", "Lesson marked complete."),
       });
       onChange?.();
@@ -179,7 +169,6 @@ export function AdminBookings({ onChange }: { onChange?: () => void }) {
                     <th className="pb-3 font-bold">{tx("الطالب", "Student")}</th>
                     <th className="pb-3 font-bold">{tx("المعلّم", "Tutor")}</th>
                     <th className="pb-3 font-bold">{tx("الموعد", "Date and time")}</th>
-                    <th className="pb-3 font-bold">{tx("المبلغ / العمولة", "Amount / fee")}</th>
                     <th className="pb-3 font-bold">{tx("الحالة", "Status")}</th>
                     <th className="pb-3 font-bold">{tx("إجراء", "Action")}</th>
                   </tr>
@@ -196,7 +185,6 @@ export function AdminBookings({ onChange }: { onChange?: () => void }) {
                     const active = booking.status === "CONFIRMED" || booking.status === "PENDING_PAYMENT";
                     const canComplete =
                       booking.status === "CONFIRMED" && new Date(booking.endsAt).getTime() <= now;
-                    const payment = booking.payments[0]?.status;
                     return (
                       <tr key={booking.id} className="border-b border-ink/5 align-top last:border-0">
                         <td data-label={tx("الطالب", "Student")} className="py-3">
@@ -217,13 +205,6 @@ export function AdminBookings({ onChange }: { onChange?: () => void }) {
                             {minutes}
                             {tx(" دقيقة · ", " min · ")}
                             {booking.type === "TRIAL" ? tx("تجريبي", "Trial") : tx("عادي", "Regular")}
-                          </p>
-                        </td>
-                        <td data-label={tx("المبلغ / العمولة", "Amount / fee")} className="py-3">
-                          <p className="font-bold">{formatMoney(booking.priceMinor, booking.currency)}</p>
-                          <p className="text-xs text-ink/40">
-                            {formatMoney(booking.platformFeeMinor, booking.currency)}
-                            {payment ? ` · ${paymentLabels[payment] ?? payment}` : ""}
                           </p>
                         </td>
                         <td data-label={tx("الحالة", "Status")} className="py-3">

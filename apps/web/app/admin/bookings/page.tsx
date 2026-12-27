@@ -11,8 +11,7 @@ export default function AdminBookingsPage() {
     <AdminPage
       title={tx("الحجوزات", "Bookings")}
       subtitle={tx(
-        "كل حجوزات المنصة مع الدفع والعمولة، مع إمكانية الإلغاء والاسترداد أو تأكيد الإتمام.",
-        "Review payments and fees, issue refunds or confirm completion.",
+        "راجع الحجوزات وأكّد إتمام الدروس أو ألغِها.", "Review bookings, cancel lessons or mark them complete.",
       )}
     >
       {(summary, reload) => (

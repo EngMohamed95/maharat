@@ -7,13 +7,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Coins,
-  TrendingUp,
   Video,
-  Receipt,
   Users,
 } from "lucide-react";
-import { apiGet, formatMoneyList } from "../lib/api";
+import { apiGet } from "../lib/api";
 import { useText, Notice } from "./ui";
 import type { TutorSummary } from "./use-dashboard";
 
@@ -26,8 +23,6 @@ type Booking = {
   tutor: { id: string };
   course?: { title: string } | null;
   currency: string;
-  priceMinor: number;
-  platformFeeMinor: number;
 };
 const timeZone = "Africa/Cairo";
 const iso = new Intl.DateTimeFormat("sv-SE", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
@@ -92,20 +87,11 @@ export function TutorOverview({ data }: { data: TutorSummary }) {
   const today = key(now),
     locale = t("ar-EG-u-nu-latn", "en-GB");
   const stats = data.stats;
-  const earnings = stats.monthEarnings.length ? formatMoneyList(stats.monthEarnings) : "0";
   const rows = result ?? [];
   const todays = rows.filter((b) => key(b.startsAt) === today);
   const next = rows.find((b) => Date.parse(b.endsAt) > now.getTime() && b.status === "CONFIRMED");
   const month = rows.filter((b) => key(b.startsAt).slice(0, 7) === today.slice(0, 7));
   const hours = rows.reduce((sum, b) => sum + (Date.parse(b.endsAt) - Date.parse(b.startsAt)) / 3600000, 0);
-  function monthlyMoney(field: "priceMinor" | "platformFeeMinor") {
-    if (!result || month.some((row) => !Number.isFinite(row[field]))) return "—";
-    const totals = new Map<string, number>();
-    for (const row of month) totals.set(row.currency, (totals.get(row.currency) ?? 0) + row[field]);
-    return totals.size
-      ? formatMoneyList(Array.from(totals, ([currency, amountMinor]) => ({ currency, amountMinor })))
-      : "0";
-  }
   const cards = [
     {
       icon: Video,
@@ -120,7 +106,7 @@ export function TutorOverview({ data }: { data: TutorSummary }) {
       value: result ? Number(hours.toFixed(2)) : "—",
       unit: t("ساعة", "hours"),
     },
-    { icon: Coins, label: t("أرباح الشهر", "Monthly earnings"), value: earnings, unit: "" },
+    { icon: BookOpen, label: t("دروس الشهر", "Lessons this month"), value: result ? month.length : "—", unit: "" },
   ];
   return (
     <>
@@ -202,35 +188,10 @@ export function TutorOverview({ data }: { data: TutorSummary }) {
             </>
           )}
         </section>
-        <section className="board-box earnings" id="earnings">
-          <h2>
-            <Coins />
-            {t("ملخص الأرباح", "Earnings summary")}
-          </h2>
-          <p>{now.toLocaleDateString(locale, { timeZone, month: "long", year: "numeric" })}</p>
-          <div className="income">
-            <div>
-              {t("صافي الأرباح", "Net earnings")}
-              <strong>
-                <bdi>{earnings}</bdi>
-              </strong>
-            </div>
-            <TrendingUp size={30} />
-          </div>
-          <div className="metric">
-            <BookOpen />
-            {t("قيمة الدروس", "Lesson fees")}
-            <b>
-              <bdi>{monthlyMoney("priceMinor")}</bdi>
-            </b>
-          </div>
-          <div className="metric">
-            <Receipt />
-            {t("عمولة المنصة", "Platform fees")}
-            <b>
-              <bdi>{monthlyMoney("platformFeeMinor")}</bdi>
-            </b>
-          </div>
+        <section className="board-box">
+          <h2><BookOpen />{t("كورساتي", "My courses")}</h2>
+          <p>{t("افتح كورس مجاني الآن أو حدّد مواعيد الحصص مسبقًا.", "Open a free course now or schedule sessions for later.")}</p>
+          <Link className="btn mt-4" href="/tutor/courses">{t("إدارة الكورسات", "Manage courses")}</Link>
         </section>
         <Week rows={rows} today={today} next={next} locale={locale} loading={result === undefined} />
       </div>

@@ -31,7 +31,7 @@ export default function Home() {
   const steps = [
     [
       t("اختار المدرّس", "Find your tutor"),
-      t("قارن التخصصات والأسعار واقرأ نبذة كل مدرّس.", "Compare subjects, prices and teaching styles."),
+      t("قارن التخصصات واقرأ نبذة كل مدرّس.", "Compare subjects and teaching styles."),
     ],
     [
       t("احجز الوقت المناسب", "Pick a time"),
@@ -49,15 +49,13 @@ export default function Home() {
     [
       t("إزاي أختار المدرّس؟", "How do I choose a tutor?"),
       t(
-        "ابحث باللغة أو اسم الكورس، وافتح الملف لمراجعة الخبرة والسعر والمواعيد.",
-        "Search by language or course and open a profile to review experience, prices and times.",
+        "ابحث باللغة أو اسم الكورس وراجع خبرة المعلم ومواعيده.", "Search by language or course to compare experience and availability.",
       ),
     ],
     [
       t("مدة الدرس الفردي قد إيه؟", "How long is a private lesson?"),
       t(
-        "اختار ٣٠ أو ٦٠ أو ٩٠ دقيقة. السعر بيتحدّث حسب المدة قبل ما تأكّد.",
-        "Choose 30, 60 or 90 minutes. The total updates before you confirm.",
+        "اختار ٣٠ أو ٦٠ أو ٩٠ دقيقة واحجز مجانًا.", "Choose 30, 60 or 90 minutes and book for free.",
       ),
     ],
     [
@@ -101,8 +99,8 @@ export default function Home() {
           </h1>
           <p>
             {t(
-              "اختار مدرّسك حسب هدفك وميزانيتك، واحجز درس فردي أونلاين في الميعاد اللي تختاره.",
-              "Find a tutor who fits your goals and budget. Book a private online lesson on your schedule.",
+              "اختار مدرّسك حسب هدفك، واحجز درس فردي مجاني أونلاين في الميعاد اللي تختاره.",
+              "Find a tutor who fits your goals. Book a free private online lesson on your schedule.",
             )}
           </p>
           <form action="/#tutors" method="get">
