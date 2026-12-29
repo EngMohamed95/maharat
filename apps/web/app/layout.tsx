@@ -1,4 +1,5 @@
 import { LessonReminder } from "../components/lesson-reminder";
+import { CourseRing } from "../components/course-ring";
 import { AccountProvider } from "../components/account";
 import type { Metadata } from "next";
 import "@fontsource/plus-jakarta-sans/latin-400.css";
@@ -33,6 +34,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           <AccountProvider>
             {children}
             <LessonReminder />
+            <CourseRing />
           </AccountProvider>
         </LocaleProvider>
       </body>

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { GroupMeeting } from "../../../components/group-meeting";
 import { Classroom } from "../../../components/classroom";
+import { COURSE_STARTED } from "../../../components/course-ring";
 import { apiGet, ApiError } from "../../../lib/api";
 
 type Info={limit:number;title:string;name:string;side:"student"|"tutor";endsAt:string};
@@ -18,13 +19,16 @@ export default function LiveCourse(){
     let active=true;
     const mode=new URLSearchParams(location.search).get("preview");
     setDemo(mode==="student"||mode==="tutor"?mode:undefined);
-    void apiGet<Info>("/lessons/course/"+id+"/live").then(info=>{if(active)setRoom(info)}).catch(err=>{
+    const enter=()=>void apiGet<Info>("/lessons/course/"+id+"/live").then(info=>{if(active)setRoom(old=>old??info)}).catch(err=>{
       if(!active)return;
       if(err instanceof ApiError && err.status===401)location.replace("/login?live="+encodeURIComponent(id));
       else setMessage("الفصل غير متاح دلوقتي. لو المدرّس لسه ما بدأش الكورس، افتح نفس اللينك في ميعاد الحصة. ولو بدأ، تأكد إنك داخل بالحساب المسجّل في الكورس.");
     });
+    enter();
+    // A student waiting on this page goes in as soon as the tutor starts.
+    window.addEventListener(COURSE_STARTED,enter);
     const timer=setInterval(()=>setSeconds(n=>n+1),1000);
-    return ()=>{active=false;clearInterval(timer)};
+    return ()=>{active=false;clearInterval(timer);window.removeEventListener(COURSE_STARTED,enter)};
   },[id]);
   if(!room)return <main dir="rtl" className="grid min-h-screen place-content-center gap-5 bg-ink p-6 text-white">
     <p>{message}</p><a className="underline" href={"/login?live="+encodeURIComponent(id)}>تسجيل الدخول بحساب آخر</a>

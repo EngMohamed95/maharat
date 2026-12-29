@@ -80,6 +80,26 @@ export class LessonsController {
 
   private readonly meetings = new CourseMeetings();
 
+  /** Courses to announce to an enrolled student: started in the last 30 minutes, or with a session running now. */
+  @Get("courses/started")
+  @Throttle({default:{limit:240,ttl:60000}})
+  async startedCourses(@CurrentUser() user:AuthenticatedUser) {
+    const now=new Date();
+    const rows=await this.db.course.findMany({
+      where:{
+        kind:"GROUP",status:"STARTED",startedAt:{not:null},tutor:{status:"ACTIVE"},
+        enrollments:{some:{studentId:user.id,status:"ACTIVE",cancelledAt:null,refundedAt:null}},
+        AND:[
+          {sessions:{some:{endsAt:{gt:now}}}},
+          {OR:[{startedAt:{gt:new Date(+now-1800000)}},{sessions:{some:{startsAt:{lte:now},endsAt:{gt:now}}}}]},
+        ],
+      },
+      orderBy:{startedAt:"desc"},
+      select:{id:true,title:true,startedAt:true,tutor:{select:{displayName:true}}},
+    });
+    return rows.map(({tutor,...course})=>({...course,tutor:tutor.displayName}));
+  }
+
   @Get("course/:courseId/live")
   async live(@CurrentUser() user:AuthenticatedUser,@Param("courseId",ParseUUIDPipe) courseId:string) {
     const course=await this.db.course.findUnique({

@@ -4,6 +4,7 @@ import { useText } from "./ui";
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { apiGet, apiMutate, ApiError, formatDateTime } from "../lib/api";
+import { COURSE_STARTED } from "./course-ring";
 import { Panel } from "./dashboard-shell";
 import {
   GroupCourseForm,
@@ -102,7 +103,11 @@ export function Courses({ teaching = false, version }: { teaching?: boolean; ver
   useEffect(() => {
     void load();
     window.addEventListener("focus", load);
-    return () => window.removeEventListener("focus", load);
+    window.addEventListener(COURSE_STARTED, load);
+    return () => {
+      window.removeEventListener("focus", load);
+      window.removeEventListener(COURSE_STARTED, load);
+    };
   }, [load, version]);
 
   const waiting = rows?.some(row => row.kind === "GROUP" && row.status === "OPEN");
