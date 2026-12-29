@@ -13,7 +13,8 @@ it("publishes near-term free courses and grants a free seat on a previously pric
     auditLog:{create:jest.fn()},$queryRaw:jest.fn(),$transaction:jest.fn(),
   };
   db.$transaction.mockImplementation(fn=>fn(db));
-  const groups = new GroupCoursesService(db as never);
+  const mail = {wake:jest.fn()};
+  const groups = new GroupCoursesService(db as never, mail as never);
   await groups.create({id:"t"} as never,{startNow:true,title:"Math",description:"",capacity:2,
     sessions:[{startsAt:startsAt.toISOString(),endsAt:endsAt.toISOString()}]});
   expect(db.course.create.mock.calls[0][0].data.priceMinor).toBe(0);
@@ -34,6 +35,8 @@ it("publishes near-term free courses and grants a free seat on a previously pric
   await groups.enroll({id:"s"} as never,"c",true);
   const seat = db.courseEnrollment.create.mock.calls[0][0].data;
   expect(seat).toMatchObject({status:"ACTIVE",priceMinor:0,tutorEarningsMinor:0,platformFeeMinor:0,paymentReference:expect.stringMatching(/^free_course_/)});
+  expect(db.auditLog.create).toHaveBeenLastCalledWith({data:{actorId:"s",resourceId:"c",resourceType:"CourseEmail",action:"email.pending",metadata:{event:"enrolled",attempts:0}}});
+  expect(mail.wake).toHaveBeenCalledTimes(1);
   db.courseEnrollment.count.mockResolvedValue(1);
   await groups.start({id:"t"} as never,"c");
   expect(db.course.update.mock.calls[0][0].data.status).toBe("STARTED");

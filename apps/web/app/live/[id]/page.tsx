@@ -21,7 +21,7 @@ export default function LiveCourse(){
     void apiGet<Info>("/lessons/course/"+id+"/live").then(info=>{if(active)setRoom(info)}).catch(err=>{
       if(!active)return;
       if(err instanceof ApiError && err.status===401)location.replace("/login?live="+encodeURIComponent(id));
-      else setMessage("الفصل غير متاح. تأكد إنك داخل بحساب الطالب أو المدرّس المسجّل في الكورس.");
+      else setMessage("الفصل غير متاح دلوقتي. لو المدرّس لسه ما بدأش الكورس، افتح نفس اللينك في ميعاد الحصة. ولو بدأ، تأكد إنك داخل بالحساب المسجّل في الكورس.");
     });
     const timer=setInterval(()=>setSeconds(n=>n+1),1000);
     return ()=>{active=false;clearInterval(timer)};

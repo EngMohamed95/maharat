@@ -9,10 +9,11 @@ import { UserStatus } from "../generated/prisma/enums";
 import { PrismaService } from "../prisma/prisma.service";
 import { CSRF_COOKIE, SESSION_COOKIE } from "./auth.constants";
 import { LoginDto } from "./dto/login.dto";
+import { SignupCodes } from "./signup-code";
 
 @Injectable()
 export class AuthService {
-  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService, private readonly mail: AccountMail) {}
+  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService, private readonly mail: AccountMail, private readonly codes: SignupCodes) {}
 
   setCsrfCookie(response: Response) {
     const token = randomBytes(24).toString("base64url");
@@ -20,7 +21,18 @@ export class AuthService {
     return token;
   }
 
+  async sendSignupCode(address: string) {
+    const email = address.trim().toLowerCase();
+    if (await this.prisma.user.findUnique({ where: { email }, select: { id: true } })) {
+      throw new ConflictException("البريد الإلكتروني مسجّل بالفعل");
+    }
+    await this.codes.send(email);
+    return { ok: true };
+  }
+
   async register(dto: RegisterDto, request: Request, response: Response) {
+    const email = dto.email.trim().toLowerCase();
+    await this.codes.check(email, dto.code);
     const now = new Date();
     const timeZone = "Africa/Cairo";
     const passwordHash = await hash(dto.password);
@@ -28,7 +40,7 @@ export class AuthService {
     try {
       await this.prisma.user.create({
         data: {
-          email: dto.email.trim().toLowerCase(), displayName: dto.displayName.trim(), passwordHash,
+          email, emailVerifiedAt: now, displayName: dto.displayName.trim(), passwordHash,
           auditLogs: { create: queuedEmail(applying ? "submitted" : "student") },
           roles: { create: { role: { connect: { name: "STUDENT" } } } },
           studentProfile: { create: { timeZone } },
@@ -53,6 +65,7 @@ export class AuthService {
       }
       throw error;
     }
+    await this.codes.clear(email).catch(() => undefined);
     this.mail.wake();
     return this.login(dto, request, response);
   }

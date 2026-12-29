@@ -1,3 +1,4 @@
+import { SIGNUP_CODE } from "../auth/auth.constants";
 import { AccountMail, queuedEmail } from "../mail/account-mail";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { hash, verify } from "../auth/password";
@@ -101,7 +102,8 @@ export class AdminService {
   }
 
   async activity(page: number, pageSize: number, action?: string) {
-    const where = action ? { action: { startsWith: action } } : {};
+    // Sign-up codes are short-lived credentials, not activity.
+    const where = { resourceType: { not: SIGNUP_CODE }, ...(action ? { action: { startsWith: action } } : {}) };
     const [items, total] = await this.prisma.$transaction([
       this.prisma.auditLog.findMany({
         where,

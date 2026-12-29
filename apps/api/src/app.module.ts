@@ -2,7 +2,7 @@ import { AccountMailModule } from "./mail/account-mail";
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { APP_GUARD } from "@nestjs/core";
-import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
+import { ThrottlerModule } from "@nestjs/throttler";
 import { AdminModule } from "./admin/admin.module";
 import { AuthModule } from "./auth/auth.module";
 import { CsrfGuard } from "./auth/csrf.guard";
@@ -12,6 +12,7 @@ import { BookingsModule } from "./bookings/bookings.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
 import { HealthModule } from "./health/health.module";
 import { PrismaModule } from "./prisma/prisma.module";
+import { ClientThrottlerGuard } from "./common/client-limits";
 import { validateEnvironment } from "./config/environment";
 import { TutorsModule } from "./tutors/tutors.module";
 
@@ -29,7 +30,7 @@ import { TutorsModule } from "./tutors/tutors.module";
     HealthModule,
   ],
   providers: [
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: ClientThrottlerGuard },
     { provide: APP_GUARD, useClass: SessionAuthGuard },
     { provide: APP_GUARD, useClass: CsrfGuard },
     { provide: APP_GUARD, useClass: RolesGuard },

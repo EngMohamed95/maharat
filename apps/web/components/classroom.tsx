@@ -17,6 +17,8 @@ type Props = {
   early: boolean;
   onLeave: () => void;
 };
+// STUN lets two people on different networks discover a direct route.
+const ICE_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
 type Kind = "audio" | "video" | "screen";
 type Connection = {
   pc: RTCPeerConnection;
@@ -130,7 +132,7 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
       setRemoteVideo(false);
     }
     function create(initiator: boolean) {
-      const pc = new RTCPeerConnection();
+      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
       const c: Connection = { pc, chat: null };
       if (initiator) {
         c.audio = pc.addTransceiver("audio", { direction: "sendrecv" }).sender;

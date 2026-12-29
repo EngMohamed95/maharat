@@ -5,7 +5,7 @@ import type { Request, Response } from "express";
 import { AuthService } from "./auth.service";
 import { CurrentUser, Public } from "./auth.decorators";
 import type { AuthenticatedUser } from "./auth.types";
-import { RegisterDto } from "./dto/register.dto";
+import { RegisterDto, SignupCodeDto } from "./dto/register.dto";
 import { LoginDto } from "./dto/login.dto";
 
 @ApiTags("auth")
@@ -28,6 +28,14 @@ export class AuthController {
 
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post("register/code")
+  registerCode(@Body() dto: SignupCodeDto) {
+    return this.auth.sendSignupCode(dto.email);
+  }
+
+  @Public()
+  // Guessing is capped per code; mistyped codes must not lock out others sharing an address.
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Post("register")
   register(@Body() dto: RegisterDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     return this.auth.register(dto, request, response);

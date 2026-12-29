@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "../generated/prisma/client";
 import type { AuthenticatedUser } from "../auth/auth.types";
+import { AccountMail, courseEmail } from "../mail/account-mail";
 import { PrismaService } from "../prisma/prisma.service";
 
 type Tx = Prisma.TransactionClient;
@@ -68,7 +69,7 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(GroupCoursesService.name);
   private timer?: NodeJS.Timeout;
 
-  constructor(private readonly db: PrismaService) {}
+  constructor(private readonly db: PrismaService, private readonly mail: AccountMail) {}
 
   onModuleInit() {
     this.timer = setInterval(() => void this.expireUnstarted(), 60_000);
@@ -140,7 +141,7 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
 
   async enroll(student: AuthenticatedUser, courseId: string, acceptOverlap = false) {
     await this.expireUnstarted();
-    return this.db.$transaction(async (tx) => {
+    const result = await this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM \`User\` WHERE id = ${student.id} FOR UPDATE`;
       const course = await this.lockGroupCourse(tx, courseId);
       if (course.tutorId === student.id) throw new BadRequestException("Tutors cannot enrol in their own course");
@@ -188,8 +189,11 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
       const full = taken + 1 >= course.capacity!;
       if (full && course.status === "OPEN") await tx.course.update({ where: { id: courseId }, data: { status: "STARTED", startedAt: now } });
       await tx.auditLog.create({ data: { actorId: student.id, action: "course.enrolled", resourceType: "Course", resourceId: courseId, metadata: { enrollmentId: enrollment.id, acceptOverlap, started: full || course.status === "STARTED" } } });
+      await tx.auditLog.create({ data: courseEmail(student.id, courseId) });
       return { enrollmentId: enrollment.id, status: full ? "STARTED" : course.status, seatsTaken: taken + 1, capacity: course.capacity };
     });
+    this.mail.wake();
+    return result;
   }
 
   async withdraw(student: AuthenticatedUser, courseId: string) {

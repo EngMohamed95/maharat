@@ -1,9 +1,14 @@
-import { IsIn, IsInt, IsOptional, Length, Matches, Max, Min, ValidateIf } from "class-validator";
+import { IsEmail, IsIn, IsInt, IsOptional, Length, Matches, Max, MaxLength, Min, ValidateIf } from "class-validator";
 import { LoginDto } from "./login.dto";
 
 const forTutor = (dto: RegisterDto) => dto.kind === "tutor";
 
+export class SignupCodeDto {
+  @IsEmail() @MaxLength(320) email!: string;
+}
+
 export class RegisterDto extends LoginDto {
+  @Matches(/^[0-9]{6}$/) code!: string;
   @Length(2, 120) @Matches(/\S.*\S/) displayName!: string;
   @IsIn(["student","tutor"]) kind!: "student" | "tutor";
   @ValidateIf(forTutor) @Length(5,180) @Matches(/\S/) headline!: string;
