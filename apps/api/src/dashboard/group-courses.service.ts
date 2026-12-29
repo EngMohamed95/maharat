@@ -213,16 +213,20 @@ export class GroupCoursesService implements OnModuleInit, OnModuleDestroy {
   }
 
   async start(tutor: AuthenticatedUser, courseId: string) {
-    return this.db.$transaction(async (tx) => {
+    const result = await this.db.$transaction(async (tx) => {
       const course = await this.lockGroupCourse(tx, courseId);
       if (course.tutorId !== tutor.id) throw new ForbiddenException("Only the course tutor can start it");
       if (course.status !== "OPEN") throw new ConflictException("Only an open course can be started");
       if (course.sessions[0].endsAt <= new Date()) throw new ConflictException("The first session has ended");
-      if (!(await tx.courseEnrollment.count({ where: { courseId, status: "ACTIVE" } }))) throw new ConflictException("No students are enrolled yet");
+      const seats = await tx.courseEnrollment.findMany({ where: { courseId, status: "ACTIVE" }, select: { studentId: true } });
+      if (!seats.length) throw new ConflictException("No students are enrolled yet");
       await tx.course.update({ where: { id: courseId }, data: { status: "STARTED", startedAt: new Date() } });
       await tx.auditLog.create({ data: { actorId: tutor.id, action: "course.started", resourceType: "Course", resourceId: courseId } });
+      await tx.auditLog.createMany({ data: seats.map((seat) => courseEmail(seat.studentId, courseId, "started")) });
       return { ok: true };
     });
+    this.mail.wake();
+    return result;
   }
 
   async cancel(tutor: AuthenticatedUser, courseId: string) {

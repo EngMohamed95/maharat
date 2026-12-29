@@ -9,8 +9,8 @@ it("publishes near-term free courses and grants a free seat on a previously pric
     course:{update:jest.fn(),findMany:jest.fn().mockResolvedValue([]),findUnique:jest.fn().mockResolvedValue(course),create:jest.fn().mockResolvedValue(course)},
     booking:{findFirst:jest.fn(),findMany:jest.fn().mockResolvedValue([])},courseSession:{findFirst:jest.fn(),findMany:jest.fn().mockResolvedValue([])},
     tutorProfile:{findUnique:jest.fn().mockResolvedValue({status:"APPROVED",currency:"USD",user:{status:"ACTIVE"}})},
-    courseEnrollment:{count:jest.fn().mockResolvedValue(0),findUnique:jest.fn(),create:jest.fn().mockResolvedValue({id:"e"})},
-    auditLog:{create:jest.fn()},$queryRaw:jest.fn(),$transaction:jest.fn(),
+    courseEnrollment:{findMany:jest.fn().mockResolvedValue([{studentId:"s"},{studentId:"s2"}]),count:jest.fn().mockResolvedValue(0),findUnique:jest.fn(),create:jest.fn().mockResolvedValue({id:"e"})},
+    auditLog:{create:jest.fn(),createMany:jest.fn()},$queryRaw:jest.fn(),$transaction:jest.fn(),
   };
   db.$transaction.mockImplementation(fn=>fn(db));
   const mail = {wake:jest.fn()};
@@ -39,6 +39,8 @@ it("publishes near-term free courses and grants a free seat on a previously pric
   expect(mail.wake).toHaveBeenCalledTimes(1);
   db.courseEnrollment.count.mockResolvedValue(1);
   await groups.start({id:"t"} as never,"c");
+  expect(db.auditLog.createMany.mock.calls[0][0].data).toMatchObject(["s","s2"].map(actorId=>({actorId,resourceId:"c",resourceType:"CourseEmail",metadata:{event:"started"}})));
+  expect(mail.wake).toHaveBeenCalledTimes(2);
   expect(db.course.update.mock.calls[0][0].data.status).toBe("STARTED");
   db.course.findUnique.mockResolvedValue({...course,status:"STARTED"});
   const late=await groups.enroll({id:"second"} as never,"c");

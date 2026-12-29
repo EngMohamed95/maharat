@@ -14,8 +14,9 @@ export function queuedEmail(event: Event) {
   return { resourceType: "AccountEmail", action: "email.pending", metadata: { event, attempts: 0 } };
 }
 
-export function courseEmail(studentId: string, courseId: string) {
-  return { actorId: studentId, resourceId: courseId, resourceType: "CourseEmail", action: "email.pending", metadata: { event: "enrolled", attempts: 0 } };
+export type CourseEvent = "enrolled" | "started";
+export function courseEmail(studentId: string, courseId: string, event: CourseEvent = "enrolled") {
+  return { actorId: studentId, resourceId: courseId, resourceType: "CourseEmail", action: "email.pending", metadata: { event, attempts: 0 } };
 }
 
 const escape = (value: string) =>
@@ -55,6 +56,13 @@ export function enrolledContent(course: EnrolledCourse, origin: string) {
     text: [body, ...details, "", "دخول الكورس", link].join("\n"),
     html: render(subject, body, `<p>${details.map(escape).join("<br>")}</p>` + button("دخول الكورس", link)),
   };
+}
+
+export function startedContent(course: EnrolledCourse, origin: string) {
+  const subject = "المدرّس بدأ كورس " + course.title.replace(/\s+/g, " ");
+  const body = "المدرّس " + course.tutor.displayName + " بدأ الكورس. ادخل دلوقتي على فصل الفيديو والشات مع باقي المجموعة، وسجّل الدخول بنفس الحساب اللي سجّلت بيه.";
+  const link = new URL("/live/" + encodeURIComponent(course.id), origin).href;
+  return { subject, text: [body, "", "دخول فصل الفيديو", link].join("\n"), html: render(subject, body, button("دخول فصل الفيديو", link)) };
 }
 
 @Injectable()
@@ -115,13 +123,13 @@ export class AccountMail implements OnModuleInit, OnModuleDestroy {
   }
 
   // Null once the seat or course is no longer active, so a delayed message is dropped.
-  private async enrolled(courseId: string | null, studentId?: string) {
+  private async courseMessage(event: CourseEvent, courseId: string | null, studentId?: string) {
     if (!courseId || !studentId) return null;
     const course = await this.db.course.findFirst({
-      where: { id: courseId, status: { in: ["OPEN", "STARTED"] }, enrollments: { some: { studentId, status: "ACTIVE" } } },
+      where: { id: courseId, status: event === "started" ? "STARTED" : { in: ["OPEN", "STARTED"] }, enrollments: { some: { studentId, status: "ACTIVE" } } },
       select: { id: true, title: true, tutor: { select: { displayName: true } }, sessions: { orderBy: { startsAt: "asc" }, select: { startsAt: true } } },
     });
-    return course && enrolledContent(course, process.env.WEB_ORIGIN!);
+    return course && (event === "started" ? startedContent : enrolledContent)(course, process.env.WEB_ORIGIN!);
   }
 
   // Each delivery has its own log record created in the same transaction as the account event.
@@ -137,7 +145,7 @@ export class AccountMail implements OnModuleInit, OnModuleDestroy {
       select: { id:true, action:true, resourceType:true, resourceId:true, metadata:true, createdAt:true, actor:{ select:{ id:true, email:true, status:true } } },
     });
     for (const job of jobs) {
-      const { event, attempts } = job.metadata as {event:Event; attempts:number};
+      const { event, attempts } = job.metadata as {event:Event | CourseEvent; attempts:number};
       const claim = "email.wait." + (Date.now() + 180000);
       const claimed = await this.db.auditLog.updateMany({
         where:{id:job.id,action:job.action}, data:{action:claim},
@@ -146,7 +154,7 @@ export class AccountMail implements OnModuleInit, OnModuleDestroy {
       const recipient = job.actor?.email;
       let action = "email.skipped";
       // Never send a delayed "pending" notice after the review has already finished.
-      const message = job.resourceType === "CourseEmail" ? await this.enrolled(job.resourceId, job.actor?.id) : content(event, process.env.WEB_ORIGIN!);
+      const message = job.resourceType === "CourseEmail" ? await this.courseMessage(event as CourseEvent, job.resourceId, job.actor?.id) : content(event as Event, process.env.WEB_ORIGIN!);
       const current = event !== "submitted" || (job.actor && await this.db.tutorApplication.count({
         where: { applicantId: job.actor.id, status: "SUBMITTED" },
       }));
