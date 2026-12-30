@@ -4,7 +4,7 @@ import { useText } from "./ui";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef } from "react";
-import { useAccount } from "./account";
+import { teachesOnly, useAccount } from "./account";
 
 type Item = { href: string; label: string };
 
@@ -80,9 +80,11 @@ export function MobileMenu({ items, title: customTitle }: { items?: Item[]; titl
               </Link>
             )}
             {items ? (
-              <Link href="/" className="p-4 font-bold text-teal">
-                {tx("الصفحة الرئيسية", "Home")}
-              </Link>
+              !(account && teachesOnly(account)) && (
+                <Link href="/" className="p-4 font-bold text-teal">
+                  {tx("الصفحة الرئيسية", "Home")}
+                </Link>
+              )
             ) : (
               !account && (
                 <Link

@@ -152,12 +152,12 @@ export function RegisterForm({ applying, tutor }: { applying: boolean; tutor?: s
         <h1 className="text-2xl font-black">{tx("طلب التدريس قيد المراجعة", "Tutor application under review")}</h1>
         <p>
           {tx(
-            "أنشأنا حسابك. تقدر تستخدم لوحة الطالب الآن، وهيظهر ملفك في دليل المعلّمين بعد موافقة الإدارة.",
-            "Account created. Use your student dashboard now. Your profile will appear once approved.",
+            "أنشأنا حسابك. بعد موافقة الإدارة هيظهر ملفك للطلاب وتقدر تنشئ كورساتك.",
+            "Account created. Once approved, your profile goes live and you can create your courses.",
           )}
         </p>
-        <Link href="/student" className="block font-bold text-teal">
-          {tx("فتح لوحة الطالب ←", "Student dashboard →")}
+        <Link href="/account" className="block font-bold text-teal">
+          {tx("الملف الشخصي ←", "Profile →")}
         </Link>
       </section>
     );

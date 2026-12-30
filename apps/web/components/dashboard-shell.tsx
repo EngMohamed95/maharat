@@ -20,7 +20,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { LessonAlerts } from "./lesson-alerts";
-import { AccountMenu, useAccount } from "./account";
+import { AccountMenu, teachesOnly, useAccount } from "./account";
 
 export type DashboardRole = "student" | "tutor" | "admin";
 
@@ -83,7 +83,7 @@ export function DashboardShell({
       : [...config.links, { label: tx("الملف الشخصي والأمان", "Profile & security"), href: "/account" }];
   if (role === "student" && account?.roles.includes("TUTOR"))
     links.push({ label: tx("لوحة المعلّم", "Tutor dashboard"), href: "/tutor" });
-  if (role === "tutor" && account?.roles.includes("STUDENT"))
+  if (role === "tutor" && account?.roles.includes("STUDENT") && !teachesOnly(account))
     links.push({ label: tx("لوحة الطالب", "Student dashboard"), href: "/student" });
   const pathname = usePathname();
   const overview = pathname === "/" + role;

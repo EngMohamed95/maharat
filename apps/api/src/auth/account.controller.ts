@@ -25,10 +25,11 @@ export class AccountController {
   async profile(@CurrentUser() user: AuthenticatedUser) {
     const row = await this.db.user.findUniqueOrThrow({
       where: { id: user.id },
-      select: { avatar:true, studentProfile:{select:{bio:true}}, tutorProfile:{select:{biography:true}} },
+      select: { avatar:true, studentProfile:{select:{bio:true}}, tutorProfile:{select:{biography:true,status:true}} },
     });
     const teaching = user.roles.includes("TUTOR");
     return { id:user.id, email:user.email, displayName:user.displayName, roles:user.roles,
+      applying: !teaching && row.tutorProfile?.status === "PENDING_APPROVAL",
       avatar:row.avatar, bio: (teaching ? row.tutorProfile?.biography : row.studentProfile?.bio) ?? "" };
   }
 

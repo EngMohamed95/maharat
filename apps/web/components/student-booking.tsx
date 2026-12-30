@@ -4,7 +4,7 @@ import { Brand, Language, useText } from "./ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
-import { AccountMenu, dashboardRole, useAccount } from "./account";
+import { AccountMenu, dashboardRole, teachesOnly, useAccount } from "./account";
 import { BookingForm } from "./booking-form";
 import { DashboardShell } from "./dashboard-shell";
 import { TutorExplorer } from "./tutor-explorer";
@@ -52,7 +52,7 @@ export function TutorPageRoute({ id, course }: { id: string; course?: string }) 
   const tx = useText();
   const { account } = useAccount();
   const router = useRouter();
-  const student = account?.roles.includes("STUDENT");
+  const student = account?.roles.includes("STUDENT") && !teachesOnly(account);
   useEffect(() => {
     if (student)
       router.replace(

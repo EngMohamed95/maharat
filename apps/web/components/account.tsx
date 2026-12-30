@@ -2,7 +2,7 @@
 import { useText } from "./ui";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { apiGet, apiMutate, ApiError } from "../lib/api";
 
@@ -13,18 +13,28 @@ export type Account = {
   avatar: string | null;
   bio: string;
   roles: string[];
+  /** Registered as a tutor and still waiting for admin approval. */
+  applying: boolean;
 };
 type Session = { account: Account | null | undefined; refresh: () => Promise<void>; failed: boolean };
 const Context = createContext<Session | null>(null);
 export function useAccount() {
   return useContext(Context)!;
 }
+/** Tutor accounts (approved or awaiting approval) only teach: they never browse or book other tutors' lessons. */
+export function teachesOnly(a: Account) {
+  return !a.roles.includes("ADMIN") && (a.applying || a.roles.includes("TUTOR"));
+}
+/** Marketplace and student pages. A tutor may still preview their own public profile. */
+function learnerPage(pathname: string, a: Account) {
+  return /^\/(student(\/|$)|tutors\/|$)/.test(pathname) && pathname !== "/tutors/" + a.id;
+}
 export function dashboard(a: Account) {
   return "/" + dashboardRole(a);
 }
 /** The dashboard area a page belongs to for this account, so shared pages open inside the same layout. */
 export function dashboardRole(a: Account): "admin" | "tutor" | "student" {
-  return a.roles.includes("ADMIN") ? "admin" : a.roles.includes("TUTOR") ? "tutor" : "student";
+  return a.roles.includes("ADMIN") ? "admin" : teachesOnly(a) ? "tutor" : "student";
 }
 export function sessionChanged() {
   try {
@@ -37,6 +47,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [failed, setFailed] = useState(false);
   const request = useRef(0);
   const pathname = usePathname();
+  const router = useRouter();
   const refresh = useCallback(async () => {
     const n = ++request.current;
     try {
@@ -75,6 +86,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       clearInterval(timer);
     };
   }, [refresh]);
+  const teacher = !!account && teachesOnly(account);
+  const awaiting = teacher && account.applying && (learnerPage(pathname, account) || /^\/tutor(\/|$)/.test(pathname));
+  const leaving = teacher && !account.applying && learnerPage(pathname, account);
+  useEffect(() => {
+    if (leaving) router.replace("/tutor/courses");
+  }, [leaving, router]);
   const privatePage = /^\/(student|tutor|admin|account|lessons)(\/|$)/.test(pathname);
   return (
     <Context.Provider value={{ account, refresh, failed }}>
@@ -105,10 +122,32 @@ export function AccountProvider({ children }: { children: ReactNode }) {
             </>
           )}
         </main>
+      ) : awaiting ? (
+        <AwaitingApproval />
+      ) : leaving ? (
+        <p className="mt-20 text-center text-ink/60">{tx("جارٍ التحميل…", "Loading…")}</p>
       ) : (
         <Identity key={privatePage ? account?.id : "public"}>{children}</Identity>
       )}
     </Context.Provider>
+  );
+}
+
+function AwaitingApproval() {
+  const tx = useText();
+  return (
+    <main className="mx-auto mt-20 max-w-md space-y-5 rounded-3xl bg-white p-8 text-center shadow-card">
+      <h1 className="text-2xl font-black">{tx("طلب التدريس قيد المراجعة", "Tutor application under review")}</h1>
+      <p className="leading-7">
+        {tx(
+          "بعد موافقة الإدارة هتقدر تنشئ كورساتك من هنا.",
+          "Once an administrator approves it, you can create your courses here.",
+        )}
+      </p>
+      <div className="flex justify-center">
+        <AccountMenu />
+      </div>
+    </main>
   );
 }
 
@@ -211,7 +250,7 @@ export function AccountMenu() {
           onClick={() => setOpen(false)}
           className="absolute end-0 top-full z-50 mt-2 w-60 rounded-2xl border border-ink/10 bg-white p-2 text-start text-sm font-bold shadow-card"
         >
-          {account.roles.includes("STUDENT") && (
+          {account.roles.includes("STUDENT") && !teachesOnly(account) && (
             <Link className={link} href="/student">
               {tx("دروسي ومواعيدي", "My lessons")}
             </Link>

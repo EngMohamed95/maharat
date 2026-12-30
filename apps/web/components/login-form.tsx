@@ -70,7 +70,9 @@ export function LoginForm() {
       window.location.replace(
         lesson && /^(?:[a-f0-9-]{36}|v1_[a-z0-9_-]{40,200})$/i.test(lesson)
           ? "/lessons/" + lesson + (new URLSearchParams(location.search).get("join") === "1" ? "?join=1" : "")
-          : new URLSearchParams(location.search).get("next") === "groups" && roles.includes("STUDENT")
+          : roles.includes("TUTOR") && !roles.includes("ADMIN")
+            ? "/tutor/courses"
+            : new URLSearchParams(location.search).get("next") === "groups" && roles.includes("STUDENT")
             ? "/student/groups"
             : tutor && roles.includes("STUDENT")
               ? "/student/book/" +
@@ -79,9 +81,7 @@ export function LoginForm() {
                 "#booking"
               : roles.includes("ADMIN")
                 ? "/admin"
-                : roles.includes("TUTOR")
-                  ? "/tutor"
-                  : "/student",
+                : "/student",
       );
     } catch {
       setError(tx("تعذر تسجيل الدخول", "Sign in failed"));
