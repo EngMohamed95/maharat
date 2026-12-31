@@ -7,6 +7,7 @@ import { PasswordField } from "./password-field";
 
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
+import { deviceZone } from "../lib/regions";
 import { sessionChanged } from "./account";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
@@ -85,6 +86,8 @@ export function RegisterForm({ applying, tutor }: { applying: boolean; tutor?: s
       ...fields,
       displayName: String(fields.displayName).trim(),
       kind: teacher ? "tutor" : "student",
+      timeZone: deviceZone(),
+      acceptTerms: fields.acceptTerms === "on",
       ...(teacher
         ? {
             day: Number(fields.day),
@@ -283,8 +286,8 @@ export function RegisterForm({ applying, tutor }: { applying: boolean; tutor?: s
           <>
             <p className="rounded-xl bg-sand p-4 text-sm leading-6">
               {tx(
-                "تراجع الإدارة طلبك قبل نشر ملفك. اختر فترة أسبوعية مدتها ساعتان لاستقبال الحجوزات بتوقيت القاهرة.",
-                "An admin reviews your application before publication. Choose a weekly two-hour slot in Cairo time.",
+                "تراجع الإدارة طلبك قبل نشر ملفك. اختر فترة أسبوعية مدتها ساعتان لاستقبال الحجوزات بتوقيتك المحلي، وتقدر تعدّل مواعيدك بعد القبول.",
+                "An admin reviews your application before publication. Choose a weekly two-hour slot in your local time. You can change your hours once approved.",
               )}
             </p>
             <label>
@@ -348,6 +351,24 @@ export function RegisterForm({ applying, tutor }: { applying: boolean; tutor?: s
             </div>
           </>
         )}
+        <label className="flex items-start gap-3 text-sm font-normal leading-6">
+          <input type="checkbox" name="acceptTerms" required className="mt-1 h-5 w-5 shrink-0 accent-teal" />
+          <span>
+            {tx("أوافق على ", "I agree to the ")}
+            <Link className="font-bold text-teal underline" href="/terms" target="_blank">
+              {tx("الشروط والأحكام", "Terms")}
+            </Link>
+            {tx(" و", " and ")}
+            <Link className="font-bold text-teal underline" href="/refunds" target="_blank">
+              {tx("سياسة الاسترجاع", "Refund policy")}
+            </Link>
+            {tx("، وقرأت ", ", and have read the ")}
+            <Link className="font-bold text-teal underline" href="/privacy" target="_blank">
+              {tx("سياسة الخصوصية", "Privacy policy")}
+            </Link>
+            .
+          </span>
+        </label>
         {error && (
           <p role="alert" className="text-rose-700">
             {error}

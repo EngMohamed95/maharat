@@ -36,6 +36,14 @@ describe("sign-up codes", () => {
     await t.codes.clear("a@b.com");
     await expect(t.codes.check("a@b.com", t.sent[0])).rejects.toMatchObject({ status: 422 });
   });
+  it("keeps sign-up and password reset codes apart", async () => {
+    const t = setup();
+    await t.codes.send("a@b.com");
+    await expect(t.codes.check("a@b.com", t.sent[0], "reset")).rejects.toMatchObject({ status: 422 });
+    await t.codes.send("a@b.com", "reset");
+    await expect(t.codes.check("a@b.com", t.sent[1], "reset")).resolves.toBeUndefined();
+    expect(t.mail.sendCode).toHaveBeenLastCalledWith("a@b.com", t.sent[1], "reset");
+  });
   it("locks the code after five wrong guesses", async () => {
     const t = setup();
     await t.codes.send("a@b.com");

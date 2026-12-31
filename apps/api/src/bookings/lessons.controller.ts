@@ -1,11 +1,12 @@
 import { CourseMeetings, MeetingSignal, MEETING_LIMIT } from "./course-meetings";
 import { Throttle } from "@nestjs/throttler";
-import { Body, ConflictException, Controller, Delete, Get, Query, NotFoundException, Param, ParseUUIDPipe, Post } from "@nestjs/common";
+import { Body, ConflictException, Controller, Delete, Get, GoneException, Query, NotFoundException, Param, ParseUUIDPipe, Post } from "@nestjs/common";
 import { IsInt, IsString, IsUUID, Max, MaxLength, Min, MinLength } from "class-validator";
 import { CurrentUser, Roles } from "../auth/auth.decorators";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { PrismaService } from "../prisma/prisma.service";
 
+import { iceServers } from "./ice-servers";
 import { issueLink, readLink } from "./lesson-access";
 import { isUUID } from "class-validator";
 
@@ -123,9 +124,9 @@ export class LessonsController {
 
   @Post("course/:courseId/meeting")
   async enterMeeting(@CurrentUser() user:AuthenticatedUser,@Param("courseId",ParseUUIDPipe) id:string) {
-    const {side}=await this.live(user,id);
+    const {side,endsAt}=await this.live(user,id);
     await this.db.auditLog.create({data:{actorId:user.id,action:"lesson.joined",resourceType:"Course",resourceId:id,metadata:{side}}});
-    return this.meetings.join(id,user,side==="tutor");
+    return {...this.meetings.join(id,user,side==="tutor"),iceServers:iceServers(user.id,endsAt)};
   }
 
   @Get("course/:courseId/meeting/:key")
@@ -170,7 +171,7 @@ export class LessonsController {
       setTimeout(()=>this.rooms.delete(id),Math.max(1,+endsAt-Date.now())).unref();
     }
     room[side]={key,seen:Date.now()};
-    return {side};
+    return {side,iceServers:iceServers(user.id,endsAt)};
   }
 
   @Get(":id/room/:key")
@@ -178,7 +179,9 @@ export class LessonsController {
     const id=readLink(token,user.id);
     const {side,room,other} = await this.access(id,user);
     const peer=room[side];
-    if(!peer || peer.key!==key) throw new ConflictException();
+    // The room is gone (for example after a restart): the participant may simply enter again.
+    if(!peer) throw new GoneException();
+    if(peer.key!==key) throw new ConflictException();
     peer.seen=Date.now();
     if(!other || other.seen < Date.now()-20000) return {peer:null};
     return {peer:other.key,sdp:other.signal?.to===key ? other.signal.sdp : undefined};

@@ -226,6 +226,9 @@ export default function Home() {
           <a href="#groups">{groups}</a>
           <a href="#how">{how}</a>
           <Link href="/login">{t("تسجيل الدخول", "Log in")}</Link>
+          <Link href="/terms">{t("الشروط", "Terms")}</Link>
+          <Link href="/privacy">{t("الخصوصية", "Privacy")}</Link>
+          <Link href="/refunds">{t("الإلغاء والاسترجاع", "Cancellation")}</Link>
           <small>© 2026 Maharat</small>
         </div>
       </footer>

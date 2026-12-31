@@ -3,7 +3,7 @@ import { BrandLogo } from "./brand-logo";
 import { useText } from "./ui";
 
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
-import { apiGet, apiMutate } from "../lib/api";
+import { apiGet, apiMutate, ApiError } from "../lib/api";
 
 import { demoSignals } from "./demo-signals";
 
@@ -17,8 +17,6 @@ type Props = {
   early: boolean;
   onLeave: () => void;
 };
-// STUN lets two people on different networks discover a direct route.
-const ICE_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
 type Kind = "audio" | "video" | "screen";
 type Connection = {
   pc: RTCPeerConnection;
@@ -26,6 +24,7 @@ type Connection = {
   audio?: RTCRtpSender;
   chat: RTCDataChannel | null;
 };
+type Shared = Partial<Record<"audio" | "video", { kind: Kind; track: MediaStreamTrack }>>;
 type Signal = { peer: string | null; sdp?: string };
 
 async function publish(
@@ -93,6 +92,8 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
     return () => { active = false; devices.removeEventListener("devicechange", refresh); };
   }, [media.audio]);
   const connection = useRef<Connection | null>(null);
+  // What this side is sharing. It outlives a dropped connection so a reconnect can resume it.
+  const shared = useRef<Shared>({});
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState(tx("جارٍ فتح الفصل…", "Opening classroom…"));
   const [attempt, setAttempt] = useState(0);
@@ -107,32 +108,77 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
 
   useEffect(() => {
     let stopped = false,
+      stalled = false,
+      rejoin = false,
       joined = false,
       peer = "",
-      timer: ReturnType<typeof setTimeout>;
-    const key = crypto.randomUUID();
-    const path = "/lessons/" + id + "/room/" + key;
+      failures = 0,
+      ice: RTCIceServer[] = [],
+      timer: ReturnType<typeof setTimeout>,
+      watchdog: ReturnType<typeof setTimeout>;
+    let key = crypto.randomUUID();
+    let path = "/lessons/" + id + "/room/" + key;
     let bus: ReturnType<typeof demoSignals> | undefined;
+    function release() {
+      for (const item of Object.values(shared.current)) item.track.stop();
+      shared.current = {};
+      if (local.current) local.current.srcObject = null;
+      setMedia({});
+    }
     function disconnect() {
+      clearTimeout(watchdog);
       const c = connection.current;
       connection.current = null;
       if (c) {
-        c.video?.track?.stop();
-        c.audio?.track?.stop();
         c.chat?.close();
         c.pc.close();
       }
-      if (local.current) local.current.srcObject = null;
       if (remote.current) remote.current.srcObject = null;
       if (speaker.current) speaker.current.srcObject = null;
       setBlocked(false);
-      setError("");
-      setMedia({});
       setReady(false);
       setRemoteVideo(false);
     }
+    async function resume(c: Connection) {
+      for (const type of ["audio", "video"] as const) {
+        const item = shared.current[type];
+        if (item?.track.readyState !== "live") continue;
+        await c[type]?.replaceTrack(item.track).catch(() => {});
+        if (type === "video" && connection.current === c && c.chat?.readyState === "open")
+          c.chat.send(new Uint8Array([1]));
+      }
+    }
+    // The tutor always makes the offer, so the tutor retries first. The student only steps in if nothing changed.
+    function recover(c: Connection, initiator: boolean) {
+      clearTimeout(watchdog);
+      if (stopped || connection.current !== c) return;
+      setReady(false);
+      if (++failures > 5) {
+        disconnect();
+        release();
+        clearTimeout(timer);
+        stalled = true;
+        setStatus(
+          tx(
+            "تعذّر الاتصال بين الطرفين. جرّب شبكة تانية ثم أعد الاتصال.",
+            "Could not connect both sides. Try another network, then reconnect.",
+          ),
+        );
+        return;
+      }
+      setStatus(tx("انقطع الاتصال. جارٍ إعادة التوصيل…", "Connection lost. Reconnecting…"));
+      watchdog = setTimeout(
+        () => {
+          if (stopped || connection.current !== c) return;
+          disconnect();
+          peer = "";
+          rejoin = true;
+        },
+        initiator ? 1000 : 12000,
+      );
+    }
     function create(initiator: boolean) {
-      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      const pc = new RTCPeerConnection({ iceServers: ice });
       const c: Connection = { pc, chat: null };
       if (initiator) {
         c.audio = pc.addTransceiver("audio", { direction: "sendrecv" }).sender;
@@ -157,8 +203,11 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
         channel.binaryType = "arraybuffer";
         channel.onopen = () => {
           if (connection.current === c) {
+            clearTimeout(watchdog);
+            failures = 0;
             setReady(true);
             setStatus(tx("متصل", "Connected"));
+            void resume(c);
           }
         };
         channel.onmessage = (e) => {
@@ -171,43 +220,66 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
         channel.onclose = () => {
           if (connection.current === c) {
             setReady(false);
-            setStatus(tx("انقطع الاتصال. أعد الاتصال بالفصل.", "Disconnected. Rejoin the classroom."));
+            setStatus(tx("انقطع الاتصال. جارٍ إعادة التوصيل…", "Connection lost. Reconnecting…"));
           }
         };
       };
       if (initiator) attach(pc.createDataChannel("chat"));
       else pc.ondatachannel = (e) => attach(e.channel);
       pc.onconnectionstatechange = () => {
-        if (connection.current === c && pc.connectionState === "failed") {
-          disconnect();
-          setStatus(
-            tx(
-              "تعذّر الاتصال المباشر. راجع الشبكة وأعد الاتصال.",
-              "Connection failed. Check your network and reconnect.",
-            ),
-          );
-        }
+        if (pc.connectionState === "failed") recover(c, initiator);
       };
+      // Covers an answer that never arrives, which would otherwise wait forever.
+      watchdog = setTimeout(() => {
+        if (c.chat?.readyState !== "open") recover(c, initiator);
+      }, 45000);
       return pc;
     }
     async function run() {
       try {
         if (demo) bus = demoSignals(id, demo, key);
-        const { side } = demo ? { side: demo } : await apiMutate<{ side: string }>(path, "POST");
-        joined = !demo;
+        const enter = async () => {
+          const room = await apiMutate<{ side: string; iceServers: RTCIceServer[] }>(path, "POST");
+          ice = room.iceServers;
+          joined = true;
+          return room.side;
+        };
+        const side = demo ?? (await enter());
         if (stopped) {
           void apiMutate(path, "DELETE").catch(() => {});
           return;
         }
         const initiator = side === "tutor";
         async function poll() {
+          let negotiating = false;
           try {
+            if (rejoin) {
+              // A new key tells the other side to start over with us.
+              if (!demo) {
+                key = crypto.randomUUID();
+                path = "/lessons/" + id + "/room/" + key;
+                await enter();
+              }
+              rejoin = false;
+              if (stopped) return void (joined && apiMutate(path, "DELETE").catch(() => {}));
+            }
             const data = bus ? bus.poll() : await apiGet<Signal>(path);
             if (stopped) return;
+            negotiating = true;
+            const live =
+              connection.current?.pc.connectionState === "connected" &&
+              connection.current.chat?.readyState === "open";
             if (!data.peer) {
+              // The other side may only have lost touch with the server. Keep a call that still works.
+              if (live) {
+                timer = setTimeout(poll, 3000);
+                return;
+              }
               if (peer) {
                 disconnect();
                 peer = "";
+                // If the same person returns, both sides must negotiate from scratch.
+                rejoin = true;
               }
               setStatus(tx("في انتظار ", "Waiting for ") + name);
             } else {
@@ -231,10 +303,26 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
                 }
               }
             }
-            if (!stopped) timer = setTimeout(poll, demo ? 500 : 3000);
-          } catch {
-            if (!stopped) {
+            if (!stopped && !stalled) timer = setTimeout(poll, demo ? 500 : 3000);
+          } catch (e) {
+            if (stopped || stalled) return;
+            const code = e instanceof ApiError ? e.status : 0;
+            // Gone: the server restarted and forgot the room. Enter again and leave a working call alone.
+            if (code === 410) await enter().catch(() => {});
+            if (stopped) return;
+            // Only a definite refusal ends the lesson. Anything else is a network problem worth retrying.
+            // While negotiating, a refusal usually means the other side has just rejoined with a new key.
+            const refused = !negotiating && [400, 401, 403, 404, 409].includes(code);
+            if (!refused) {
+              if (negotiating) {
+                disconnect();
+                peer = "";
+                rejoin = true;
+              }
+              timer = setTimeout(poll, 3000);
+            } else {
               disconnect();
+              release();
               setStatus(
                 tx(
                   "توقّف الاتصال. تحقّق من الموعد وأعد الاتصال.",
@@ -259,6 +347,7 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
       bus?.close();
       clearTimeout(timer);
       disconnect();
+      release();
       if (joined) void apiMutate(path, "DELETE").catch(() => {});
     };
     window.addEventListener("pagehide", stop);
@@ -270,8 +359,16 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
 
   async function toggle(kind: Kind) {
     const c = connection.current;
-    if (!c || pending) return;
     const type = kind === "audio" ? "audio" : "video";
+    if (!ready && media[type] === kind) {
+      // Switching off must work while reconnecting, otherwise the device would come back on by itself.
+      shared.current[type]?.track.stop();
+      delete shared.current[type];
+      if (type === "video" && local.current) local.current.srcObject = null;
+      setMedia((m) => ({ ...m, [type]: undefined }));
+      return;
+    }
+    if (!c || pending) return;
     const sender = c[type];
     if (!sender) {
       setError(tx("أعد الاتصال بالفصل ثم حاول مرة أخرى.", "Reconnect to the classroom and try again."));
@@ -281,7 +378,7 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
       setMicPending(true);
       void speaker.current?.play().catch(() => {});
     }
-    const old = sender.track;
+    const old = shared.current[type]?.track;
     setPending(true);
     setError("");
     let track: MediaStreamTrack | undefined;
@@ -297,19 +394,26 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
           return;
         }
         track.onended = () => {
-          if (connection.current !== c || sender.track !== track) return;
-          void sender.replaceTrack(null);
-          if (type === "video" && c.chat?.readyState === "open") c.chat.send(new Uint8Array([0]));
+          if (shared.current[type]?.track !== track) return;
+          delete shared.current[type];
+          // The connection may have been replaced since this track started.
+          const now = connection.current;
+          void now?.[type]?.replaceTrack(null).catch(() => {});
+          if (type === "video" && now?.chat?.readyState === "open") now.chat.send(new Uint8Array([0]));
           if (type === "video" && local.current) local.current.srcObject = null;
           setMedia((m) => ({ ...m, [type]: undefined }));
         };
       }
       await sender.replaceTrack(track ?? null);
       old?.stop();
+      delete shared.current[type];
       if (connection.current !== c) {
         track?.stop();
+        if (type === "video" && local.current) local.current.srcObject = null;
+        setMedia((m) => ({ ...m, [type]: undefined }));
         return;
       }
+      if (track) shared.current[type] = { kind, track };
       if (type === "video" && c.chat?.readyState === "open") c.chat.send(new Uint8Array([track ? 1 : 0]));
       if (type === "video" && local.current) local.current.srcObject = track ? new MediaStream([track]) : null;
       setMedia((m) => ({ ...m, [type]: track ? kind : undefined }));
@@ -567,7 +671,7 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
               key={k}
               aria-label={k === "audio" ? enabled ? tx("كتم الميكروفون", "Mute microphone") : tx("تشغيل الميكروفون", "Turn on microphone") : undefined}
               aria-pressed={enabled}
-              disabled={!ready || pending}
+              disabled={pending || (!ready && !enabled)}
               onClick={() => toggle(k)}
               className="flex items-center gap-2 rounded-2xl bg-white/10 px-4 py-3 text-sm font-bold aria-pressed:bg-teal disabled:opacity-50"
             >

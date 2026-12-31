@@ -1,4 +1,4 @@
-import { openSlots, scheduled } from "./availability";
+import { mergeWeek, openSlots, scheduled } from "./availability";
 
 const at = (hour: number) => new Date(Date.UTC(2026, 11, 21, hour));
 const rule = {
@@ -18,6 +18,12 @@ describe("Tutor availability", () => {
   it("omits busy intervals without removing adjacent slots", () => {
     expect(openSlots(schedule, [{startsAt:at(8),endsAt:at(9)}], +at(7), 60)).toEqual([at(9)]);
     expect(openSlots(schedule, [], +at(9), 60)).toEqual([]);
+  });
+
+  it("joins touching and overlapping periods within a day only", () => {
+    const p = (dayOfWeek: number, startMinute: number, endMinute: number) => ({ dayOfWeek, startMinute, endMinute });
+    expect(mergeWeek([p(2, 60, 120), p(1, 720, 840), p(1, 600, 720), p(1, 620, 650), p(1, 900, 960)]))
+      .toEqual([p(1, 600, 840), p(1, 900, 960), p(2, 60, 120)]);
   });
 
   it("prioritizes blocked exceptions over extra hours", () => {

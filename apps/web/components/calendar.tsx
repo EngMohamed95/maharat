@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { apiGet, formatDateTime } from "../lib/api";
+import { zoneLabel } from "../lib/regions";
 import { useText, Notice } from "./ui";
 
 type Lesson = {
@@ -13,8 +14,7 @@ type Lesson = {
   student: { displayName: string };
   tutor: { displayName: string };
 };
-const cairo = new Intl.DateTimeFormat("sv-SE", {
-  timeZone: "Africa/Cairo",
+const localDay = new Intl.DateTimeFormat("sv-SE", {
   year: "numeric",
   month: "2-digit",
   day: "2-digit",
@@ -25,7 +25,7 @@ export function Schedule({ role }: { role: "tutor" | "student" }) {
     locale = t("ar-EG", "en-GB");
   const [lessons, set] = useState<Lesson[] | null>(),
     [month, toggle] = useState(false);
-  const [day, select] = useState(() => cairo.format(new Date()));
+  const [day, select] = useState(() => localDay.format(new Date()));
   useEffect(() => {
     let live = true;
     apiGet<Lesson[]>("/bookings/me?view=" + role)
@@ -35,7 +35,7 @@ export function Schedule({ role }: { role: "tutor" | "student" }) {
           .filter((l) => l.status === "CONFIRMED" && Date.parse(l.endsAt) > Date.now())
           .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
         set(upcoming);
-        if (upcoming[0]) select(cairo.format(new Date(upcoming[0].startsAt)));
+        if (upcoming[0]) select(localDay.format(new Date(upcoming[0].startsAt)));
       })
       .catch(() => {
         if (live) set(null);
@@ -58,7 +58,7 @@ export function Schedule({ role }: { role: "tutor" | "student" }) {
   const count = month ? new Date(Date.UTC(y, m + 1, 0)).getUTCDate() : 7;
   const move = (n: number) =>
     select(dateKey(new Date(Date.UTC(y, m + (month ? n : 0), month ? 1 : cursor.getUTCDate() + 7 * n, 12))));
-  const on = (key: string) => lessons.filter((l) => cairo.format(new Date(l.startsAt)) === key);
+  const on = (key: string) => lessons.filter((l) => localDay.format(new Date(l.startsAt)) === key);
   return (
     <section className="card schedule">
       <header>
@@ -99,7 +99,7 @@ export function Schedule({ role }: { role: "tutor" | "student" }) {
           );
         })}
       </div>
-      <p className="text-sm my-3">{t("الدروس المؤكدة · بتوقيت القاهرة", "Confirmed lessons · Cairo time")}</p>
+      <p className="text-sm my-3">{t("الدروس المؤكدة · ", "Confirmed lessons · ") + zoneLabel()}</p>
       {on(day).map((l) => (
         <Link href={"/lessons/" + l.id} key={l.id} className="block rounded-xl bg-sand p-3 mt-2">
           <b>{(role === "student" ? l.tutor : l.student).displayName}</b>

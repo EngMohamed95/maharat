@@ -14,6 +14,7 @@ function setup(found: unknown, event?: CourseEvent) {
   const db = {
     auditLog: { findMany: jest.fn().mockResolvedValue([job]), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     course: { findFirst: jest.fn().mockResolvedValue(found) },
+    studentProfile: { findUnique: jest.fn().mockResolvedValue({ timeZone: "Asia/Dubai" }) },
   };
   return { sendMail, db, mail: new AccountMail(db as never) };
 }
@@ -24,6 +25,8 @@ describe("course enrolment email", () => {
     await t.mail["drain"]();
     expect(t.db.course.findFirst.mock.calls[0][0].where.enrollments.some).toEqual({ studentId: "s", status: "ACTIVE" });
     expect(t.sendMail.mock.calls[0][0]).toMatchObject({ to: { address: "s@mail.org" }, text: expect.stringContaining("https://site.org/live/" + course.id) });
+    // 16:00 UTC is 8 pm for a student in Dubai.
+    expect(t.sendMail.mock.calls[0][0].text).toContain("8:00");
     expect(t.db.auditLog.updateMany.mock.calls.at(-1)[0].data.action).toBe("email.sent");
   });
   it("announces that the tutor started, with the video room link", async () => {

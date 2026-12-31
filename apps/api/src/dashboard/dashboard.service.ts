@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { ApplicationStatus, BookingStatus, RoleName, TutorProfileStatus, UserStatus } from "../generated/prisma/enums";
+import { DEFAULT_TIME_ZONE, localTime, startOfDay } from "../common/regional";
 import { PrismaService } from "../prisma/prisma.service";
 
 const ACTIVE = [BookingStatus.PENDING_PAYMENT, BookingStatus.CONFIRMED];
@@ -10,34 +11,11 @@ function minutesBetween(startsAt: Date, endsAt: Date) {
   return Math.round((endsAt.getTime() - startsAt.getTime()) / 60_000);
 }
 
-/** Lessons are scheduled in Cairo time, so "today" and "this month" are Cairo calendar boundaries. */
-const BUSINESS_TIME_ZONE = "Africa/Cairo";
-
-function zonedParts(date: Date) {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", { timeZone: BUSINESS_TIME_ZONE, year: "numeric", month: "numeric", day: "numeric" })
-      .formatToParts(date)
-      .map((part) => [part.type, Number(part.value)]),
-  );
-  return { year: parts.year, month: parts.month, day: parts.day };
+/** "Today" follows the calendar of the given time zone. */
+function dayRange(now: Date, zone: string) {
+  const { day } = localTime(now, zone);
+  return { start: startOfDay(day, zone), end: startOfDay(new Date(+day + 86400000), zone) };
 }
-
-/** UTC instant of local midnight on the given Cairo calendar date (month may overflow, e.g. 13 → next January). */
-function zonedMidnight(year: number, month: number, day: number) {
-  const guess = new Date(Date.UTC(year, month - 1, day));
-  const offsetName = new Intl.DateTimeFormat("en-US", { timeZone: BUSINESS_TIME_ZONE, timeZoneName: "longOffset" })
-    .formatToParts(guess)
-    .find((part) => part.type === "timeZoneName")?.value;
-  const match = offsetName?.match(/GMT([+-])(\d{2}):(\d{2})/);
-  const offsetMinutes = match ? (match[1] === "-" ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3])) : 0;
-  return new Date(guess.getTime() - offsetMinutes * 60_000);
-}
-
-function dayRange(now: Date) {
-  const { year, month, day } = zonedParts(now);
-  return { start: zonedMidnight(year, month, day), end: zonedMidnight(year, month, day + 1) };
-}
-
 
 @Injectable()
 export class DashboardService {
@@ -88,7 +66,8 @@ export class DashboardService {
 
   private async tutor(user: AuthenticatedUser) {
     const now = new Date();
-    const { start: dayStart, end: dayEnd } = dayRange(now);
+    const own = await this.prisma.tutorProfile.findUnique({ where: { userId: user.id }, select: { timeZone: true } });
+    const { start: dayStart, end: dayEnd } = dayRange(now, own?.timeZone ?? DEFAULT_TIME_ZONE);
     const [profile, today, upcomingCount, students] = await Promise.all([
       this.prisma.tutorProfile.findUnique({
         where: { userId: user.id },
@@ -145,7 +124,7 @@ export class DashboardService {
 
   private async admin(user: AuthenticatedUser) {
     const now = new Date();
-    const { start: dayStart, end: dayEnd } = dayRange(now);
+    const { start: dayStart, end: dayEnd } = dayRange(now, DEFAULT_TIME_ZONE);
     const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60_000);
     const [totalUsers, newUsers, activeTutors, pendingApplications, bookingsToday, completedCount, finishedCount] = await Promise.all([
       this.prisma.user.count({ where: { status: UserStatus.ACTIVE } }),

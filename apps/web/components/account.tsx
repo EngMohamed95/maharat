@@ -46,6 +46,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<Account | null>();
   const [failed, setFailed] = useState(false);
   const request = useRef(0);
+  const known = useRef(false);
   const pathname = usePathname();
   const router = useRouter();
   const refresh = useCallback(async () => {
@@ -53,13 +54,17 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     try {
       const data = await apiGet<Account>("/account");
       if (n === request.current) {
+        known.current = true;
         setAccount(data);
         setFailed(false);
       }
     } catch (e) {
       if (n === request.current) {
-        setAccount(null);
-        setFailed(!(e instanceof ApiError && e.status === 401));
+        const signedOut = e instanceof ApiError && e.status === 401;
+        // A dropped background refresh must not replace the page (or a running lesson) of someone signed in.
+        setAccount((old) => (signedOut ? null : (old ?? null)));
+        setFailed(!signedOut && !known.current);
+        if (signedOut) known.current = false;
       }
     }
   }, []);

@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { BookingStatus, LessonStatus, RoleName, TutorProfileStatus } from "../generated/prisma/enums";
 import { PrismaService } from "../prisma/prisma.service";
 import type { AuthenticatedUser } from "../auth/auth.types";
+import { DEFAULT_TIME_ZONE } from "../common/regional";
 import { CreateBookingDto } from "./dto/create-booking.dto";
 import { scheduleConflict } from "../dashboard/group-courses.service";
 
@@ -73,6 +74,7 @@ export class BookingsService {
           throw new ConflictException("This time overlaps an active booking for the tutor or student");
         }
 
+        const profile = await tx.studentProfile.findUnique({ where: { userId: student.id }, select: { timeZone: true } });
         const booking = await tx.booking.create({
           data: {
             studentId: student.id,
@@ -82,7 +84,7 @@ export class BookingsService {
             status: BookingStatus.CONFIRMED,
             startsAt,
             endsAt,
-            timeZone: "Africa/Cairo",
+            timeZone: profile?.timeZone ?? DEFAULT_TIME_ZONE,
             priceMinor: 0,
             currency,
             commissionBasisPoints: 0,

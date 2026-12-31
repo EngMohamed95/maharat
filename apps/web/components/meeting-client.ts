@@ -19,6 +19,8 @@ export class MeetingClient {
   private failures=0;
   private path:string;
   private csrf="";
+  private ice:RTCIceServer[]=[];
+  private rejoins=0;
   mic?:MediaStreamTrack;
   camera?:MediaStreamTrack;
   mode:Mode=null;
@@ -34,9 +36,8 @@ export class MeetingClient {
 
   async start() {
     try {
-      const {key}=await apiMutate<{key:string}>(this.path,"POST");
-      this.key=key;
-      if(this.stopped) { void this.leave(); return; }
+      await this.enter();
+      if(this.stopped) return;
       this.csrf=(await apiGet<{csrfToken:string}>("/auth/csrf")).csrfToken;
       if (this.stopped) return;
       this.status("online");
@@ -46,6 +47,16 @@ export class MeetingClient {
     }
   }
 
+  /** Takes a seat under a new key. Microphone and camera stay on and are attached to the new connections. */
+  private async enter() {
+    const {key,iceServers}=await apiMutate<{key:string;iceServers:RTCIceServer[]}>(this.path,"POST");
+    for(const link of this.peers.values()) link.pc.close();
+    this.peers.clear();
+    this.key=key;
+    this.ice=iceServers;
+    if(this.stopped) void this.leave();
+  }
+
   private async poll() {
     if(this.stopped) return;
     try {
@@ -53,6 +64,7 @@ export class MeetingClient {
       const list=await apiGet<Peer[]>(this.path+"/"+this.key+"?received="+known.join(","));
       if(this.stopped) return;
       this.failures=0;
+      if([...this.peers.values()].some(l=>l.tile.state==="online")) this.rejoins=0;
       const previousCount=this.peers.size;
       for (const [key,link] of this.peers) if(!list.some(p=>p.key===key)) {
         this.peers.delete(key);
@@ -72,15 +84,27 @@ export class MeetingClient {
       this.refresh();
     } catch(e) {
       if(this.stopped) return;
-      if((e instanceof ApiError && [401,403,404].includes(e.status)) || ++this.failures>=4) {
+      const code=e instanceof ApiError?e.status:0;
+      // Direct connections survive a server or network hiccup, so allow about two minutes before giving up.
+      if([401,403,404].includes(code) || ++this.failures>=50) {
         this.stop(); this.status("error"); return;
+      }
+      // The seat expired during an outage: take it again instead of ending the lesson.
+      if(code===410) {
+        if(++this.rejoins>10) { this.stop(); this.status("error"); return; }
+        try { await this.enter(); }
+        catch(error) {
+          if(error instanceof ApiError && [401,403,404,409].includes(error.status)) {
+            this.stop(); this.status(error.status===409?"full":"error"); return;
+          }
+        }
       }
     }
     if(!this.stopped) this.timer=setTimeout(()=>void this.poll(),2200);
   }
 
   private connect({key,name,tutor}:Peer): Link {
-    const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+    const pc=new RTCPeerConnection({iceServers:this.ice});
     const link:Link={pc,tile:{key,name,tutor,state:"connecting",mic:false,mode:null}};
     pc.ontrack=({track})=>{
       if(track.kind==="audio") link.tile.audio=new MediaStream([track]);

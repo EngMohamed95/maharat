@@ -125,6 +125,9 @@ export function LoginForm() {
         className="mt-2 w-full rounded-xl border border-ink/15 px-4 py-3 outline-none focus:border-teal"
       />
       {hint("password")}
+      <Link className="mt-3 inline-block text-sm font-bold text-teal" href="/forgot-password">
+        {tx("نسيت كلمة المرور؟", "Forgot your password?")}
+      </Link>
       {error ? (
         <p role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-700">
           {error}

@@ -10,19 +10,21 @@ const COOLDOWN = 55_000;
 const HOURLY_LIMIT = 5;
 const MAX_ATTEMPTS = 5;
 const ACTION = "signup.code.";
+/** A code emailed for one purpose is never accepted for the other. */
+export type CodePurpose = "signup" | "reset";
 
 // AuditLog.resourceId holds 36 characters, so the address is stored as a shortened digest.
-const keyFor = (email: string) => createHash("sha256").update("maharat:signup:" + email).digest("hex").slice(0, 36);
+const keyFor = (email: string, purpose: CodePurpose) => createHash("sha256").update("maharat:" + purpose + ":" + email).digest("hex").slice(0, 36);
 const invalid = () => new UnprocessableEntityException("Invalid or expired verification code");
 
-/** One-time codes proving that a new account owns its email address. Kept in AuditLog, so no table is needed. */
+/** One-time codes proving that a visitor owns an email address, for registration and password resets. Kept in AuditLog, so no table is needed. */
 @Injectable()
 export class SignupCodes {
   constructor(private readonly db: PrismaService, private readonly mail: AccountMail) {}
 
-  async send(email: string) {
+  async send(email: string, purpose: CodePurpose = "signup") {
     const now = Date.now();
-    const owner = { resourceType: SIGNUP_CODE, resourceId: keyFor(email) };
+    const owner = { resourceType: SIGNUP_CODE, resourceId: keyFor(email, purpose) };
     const recent = await this.db.auditLog.findMany({
       where: { ...owner, createdAt: { gt: new Date(now - 3600_000) } },
       orderBy: { createdAt: "desc" }, select: { createdAt: true },
@@ -37,7 +39,7 @@ export class SignupCodes {
       data: { ...owner, action: ACTION + 0, metadata: { hash: await hash(code) } }, select: { id: true },
     });
     try {
-      await this.mail.sendCode(email, code);
+      await this.mail.sendCode(email, code, purpose);
     } catch (error) {
       // An undelivered code must not hold the visitor in the cooldown.
       await this.db.auditLog.deleteMany({ where: { id: row.id } });
@@ -45,9 +47,9 @@ export class SignupCodes {
     }
   }
 
-  async check(email: string, code: string) {
+  async check(email: string, code: string, purpose: CodePurpose = "signup") {
     const row = await this.db.auditLog.findFirst({
-      where: { resourceType: SIGNUP_CODE, resourceId: keyFor(email) },
+      where: { resourceType: SIGNUP_CODE, resourceId: keyFor(email, purpose) },
       orderBy: { createdAt: "desc" }, select: { id: true, action: true, metadata: true, createdAt: true },
     });
     if (!row || Date.now() - row.createdAt.getTime() > TTL) throw invalid();
@@ -61,7 +63,7 @@ export class SignupCodes {
     if (!(await verify((row.metadata as { hash: string }).hash, code))) throw invalid();
   }
 
-  async clear(email: string) {
-    await this.db.auditLog.deleteMany({ where: { resourceType: SIGNUP_CODE, resourceId: keyFor(email) } });
+  async clear(email: string, purpose: CodePurpose = "signup") {
+    await this.db.auditLog.deleteMany({ where: { resourceType: SIGNUP_CODE, resourceId: keyFor(email, purpose) } });
   }
 }

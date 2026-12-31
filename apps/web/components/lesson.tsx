@@ -3,8 +3,9 @@ import { useText } from "./ui";
 import { localText } from "../lib/locale";
 
 import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, apiGet, apiMutate, formatDateTime } from "../lib/api";
+import { zoneLabel } from "../lib/regions";
 import { Classroom } from "./classroom";
 import { dashboardRole, useAccount } from "./account";
 import { DashboardShell } from "./dashboard-shell";
@@ -99,6 +100,7 @@ export function Lesson({ id, confirmed, join }: { id: string; confirmed: boolean
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const path = "/lessons/" + encodeURIComponent(id);
+  const loaded = useRef(false);
   const load = useCallback(async () => {
     try {
       const data = await apiGet<Details>(path);
@@ -108,8 +110,12 @@ export function Lesson({ id, confirmed, join }: { id: string; confirmed: boolean
       setBooking((old) =>
         old?.token && data.token && old.endsAt === data.endsAt ? { ...data, token: old.token } : data,
       );
+      loaded.current = true;
       setError("");
     } catch (e) {
+      const refused = e instanceof ApiError && [401, 403, 404].includes(e.status);
+      // A dropped request must not close a running classroom or hide the lesson. The next refresh retries.
+      if (!refused && loaded.current) return;
       setRoom(false);
       setError(
         e instanceof ApiError && [401, 403, 404].includes(e.status)
@@ -252,7 +258,7 @@ export function Lesson({ id, confirmed, join }: { id: string; confirmed: boolean
           </p>
           <dl className="my-5 divide-y divide-ink/10">
             {[
-              [tx("بتوقيت القاهرة", "Cairo time"), formatDateTime(b.startsAt)],
+              [zoneLabel(), formatDateTime(b.startsAt)],
               [tx("المدة", "Length"), (end - start) / 60000 + tx(" دقيقة", " min")],
             ].map(([label, value]) => (
               <div key={label} className="flex flex-wrap justify-between gap-2 py-4">

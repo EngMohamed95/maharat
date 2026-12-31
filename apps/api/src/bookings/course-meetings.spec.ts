@@ -17,8 +17,9 @@ it("reserves the tutor seat, routes all 435 pairs privately and replaces only th
   }
   expect(()=>m.poll("other","0",keys[0])).toThrow();
   expect(()=>m.poll("c","0",keys[1])).toThrow();
+  try { m.poll("other","0",keys[0]); } catch (e) { expect((e as {status:number}).status).toBe(410); }
   const replacement=m.join("c",user("0"),false);
-  expect(()=>m.poll("c","0",keys[0])).toThrow();
+  expect(()=>m.poll("c","0",keys[0])).toThrow("Joined elsewhere");
   m.leave("c","0",keys[0]);
   expect(m.poll("c","0",replacement.key)).toHaveLength(29);
   m.leave("c","0",replacement.key);

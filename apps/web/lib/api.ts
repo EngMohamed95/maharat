@@ -35,7 +35,7 @@ export async function apiGet<T>(path: string): Promise<T> {
   return payload as T;
 }
 
-export async function apiMutate<T>(path: string, method: "POST" | "PATCH" | "DELETE", body?: unknown): Promise<T> {
+export async function apiMutate<T>(path: string, method: "POST" | "PUT" | "PATCH" | "DELETE", body?: unknown): Promise<T> {
   const csrf = await apiGet<{ csrfToken: string }>("/auth/csrf");
   const response = await fetch(`${API_URL}${path}`, {
     method,
@@ -76,7 +76,6 @@ export function formatDateTime(value: string | Date) {
   return new Intl.DateTimeFormat(locale(), {
     dateStyle: "medium",
     timeStyle: "short",
-    timeZone: "Africa/Cairo",
   }).format(new Date(value));
 }
 

@@ -10,6 +10,7 @@ import {
   UserRound,
   House,
   ClipboardCheck,
+  Clock,
   Settings,
   Video,
 } from "lucide-react";
@@ -57,6 +58,7 @@ export function DashboardShell({
         { label: tx("الرئيسية", "Home"), href: "/tutor" },
         { label: tx("جدول المواعيد", "Schedule"), href: "/tutor#schedule" },
         { label: tx("الحجوزات", "Bookings"), href: "/tutor/lessons" },
+        { label: tx("مواعيد العمل", "Availability"), href: "/tutor/availability" },
         { label: tx("الطلاب والكورسات", "Students & courses"), href: "/tutor/courses" },
         { label: tx("الملف الشخصي", "Profile"), href: "/account" },
         { label: tx("الإعدادات", "Settings"), href: "/account#security" },
@@ -110,6 +112,7 @@ export function DashboardShell({
                 (
                   {
                     lessons: ClipboardCheck,
+                    availability: Clock,
                     "tutor#schedule": CalendarDays,
                     "account#security": Settings,
                     tutor: House,

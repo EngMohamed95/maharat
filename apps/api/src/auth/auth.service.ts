@@ -1,15 +1,19 @@
 import { AccountMail, queuedEmail } from "../mail/account-mail";
-import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from "@nestjs/common";
+import { ConflictException, ForbiddenException, Injectable, UnauthorizedException, UnprocessableEntityException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { createHash, randomBytes } from "node:crypto";
 import type { Request, Response } from "express";
-import { RegisterDto } from "./dto/register.dto";
+import { RegisterDto, ResetPasswordDto } from "./dto/register.dto";
 import { hash, verify } from "./password";
 import { UserStatus } from "../generated/prisma/enums";
 import { PrismaService } from "../prisma/prisma.service";
 import { CSRF_COOKIE, SESSION_COOKIE } from "./auth.constants";
 import { LoginDto } from "./dto/login.dto";
 import { SignupCodes } from "./signup-code";
+import { DEFAULT_TIME_ZONE } from "../common/regional";
+
+/** Bump when the terms, privacy or refund pages change in substance. */
+export const TERMS_VERSION = "2026-12-31";
 
 @Injectable()
 export class AuthService {
@@ -34,14 +38,17 @@ export class AuthService {
     const email = dto.email.trim().toLowerCase();
     await this.codes.check(email, dto.code);
     const now = new Date();
-    const timeZone = "Africa/Cairo";
+    const timeZone = dto.timeZone ?? DEFAULT_TIME_ZONE;
     const passwordHash = await hash(dto.password);
     const applying = dto.kind === "tutor";
     try {
       await this.prisma.user.create({
         data: {
           email, emailVerifiedAt: now, displayName: dto.displayName.trim(), passwordHash,
-          auditLogs: { create: queuedEmail(applying ? "submitted" : "student") },
+          auditLogs: { create: [
+            queuedEmail(applying ? "submitted" : "student"),
+            { action: "user.terms_accepted", resourceType: "User", metadata: { version: TERMS_VERSION } },
+          ] },
           roles: { create: { role: { connect: { name: "STUDENT" } } } },
           studentProfile: { create: { timeZone } },
           ...(applying ? {
@@ -53,7 +60,7 @@ export class AuthService {
               languages: { create: { language: { connect: { code: dto.language } }, proficiency: 5 } },
               availabilityRules: { create: {
                 dayOfWeek: dto.day, startMinute: dto.hour * 60, endMinute: (dto.hour + 2) * 60,
-                timeZone, effectiveFrom: now,
+                timeZone, effectiveFrom: new Date(+now - 86400000),
               } },
             } },
           } : {}),
@@ -68,6 +75,35 @@ export class AuthService {
     await this.codes.clear(email).catch(() => undefined);
     this.mail.wake();
     return this.login(dto, request, response);
+  }
+
+  /** Answers the same way whether or not the address is registered. */
+  async sendResetCode(address: string) {
+    this.mail.assertReady();
+    const email = address.trim().toLowerCase();
+    const user = await this.prisma.user.findUnique({ where: { email }, select: { status: true } });
+    // Not awaited: the time taken to deliver would reveal which addresses are registered.
+    if (user?.status === UserStatus.ACTIVE) void this.codes.send(email, "reset").catch(() => undefined);
+    return { ok: true };
+  }
+
+  async resetPassword(dto: ResetPasswordDto) {
+    const email = dto.email.trim().toLowerCase();
+    await this.codes.check(email, dto.code, "reset");
+    const passwordHash = await hash(dto.newPassword);
+    await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({ where: { email }, select: { id: true, emailVerifiedAt: true } });
+      // The status condition and row lock keep a suspended account closed and serialize with sign-ins.
+      const updated = user && await tx.user.updateMany({
+        where: { id: user.id, status: UserStatus.ACTIVE },
+        data: { passwordHash, emailVerifiedAt: user.emailVerifiedAt ?? new Date() },
+      });
+      if (!user || updated?.count !== 1) throw new UnprocessableEntityException("Invalid or expired verification code");
+      await tx.session.deleteMany({ where: { userId: user.id } });
+      await tx.auditLog.create({ data: { actorId: user.id, action: "user.password_reset", resourceType: "User", resourceId: user.id } });
+    });
+    await this.codes.clear(email, "reset").catch(() => undefined);
+    return { ok: true };
   }
 
   async login(dto: LoginDto, request: Request, response: Response) {

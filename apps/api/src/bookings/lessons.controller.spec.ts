@@ -59,7 +59,7 @@ describe("Personal classroom links",()=>{
     await expect(controller.join({...user,id:"other"},token,"key")).rejects.toThrow();
     await expect(controller.join(user,"booking","key")).rejects.toThrow();
     expect(findFirst).not.toHaveBeenCalled();
-    await expect(controller.join(user,token,"key")).resolves.toEqual({side:"student"});
+    await expect(controller.join(user,token,"key")).resolves.toEqual({side:"student",iceServers:expect.any(Array)});
     findFirst.mockResolvedValue({...booking,status:"CANCELLED"});
     await expect(controller.join(user,token,"key")).rejects.toThrow();
     await expect(controller.poll(user,token,"key")).rejects.toThrow();

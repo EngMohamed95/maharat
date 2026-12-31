@@ -1,3 +1,5 @@
+import { localTime } from "../common/regional";
+
 type Window = { startsAt: Date; endsAt: Date };
 type Schedule = {
   availabilityRules: {
@@ -6,19 +8,6 @@ type Schedule = {
   }[];
   availabilityExceptions: (Window & { isAvailable: boolean })[];
 };
-
-const formats = new Map<string, Intl.DateTimeFormat>();
-function localTime(date: Date, timeZone: string) {
-  let format = formats.get(timeZone);
-  if (!format) {
-    format = new Intl.DateTimeFormat("en-GB", {
-      timeZone, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23",
-    });
-    formats.set(timeZone, format);
-  }
-  const parts = Object.fromEntries(format.formatToParts(date).map(p => [p.type, Number(p.value)]));
-  return { day: new Date(Date.UTC(parts.year, parts.month - 1, parts.day)), minute: parts.hour * 60 + parts.minute };
-}
 
 export function scheduled(schedule: Schedule, start: Date, end: Date) {
   const changes = schedule.availabilityExceptions.filter(e => e.startsAt < end && e.endsAt > start);
@@ -43,4 +32,16 @@ export function openSlots(schedule: Schedule, busy: Window[], now: number, minut
     if (scheduled(schedule, start, end) && !busy.some(b => b.startsAt < end && b.endsAt > start)) slots.push(start);
   }
   return slots;
+}
+
+type Period = { dayOfWeek: number; startMinute: number; endMinute: number };
+/** Joins overlapping and touching periods, so one lesson can span 10–12 and 12–14. */
+export function mergeWeek(periods: Period[]) {
+  const merged: Period[] = [];
+  for (const { dayOfWeek, startMinute, endMinute } of [...periods].sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startMinute - b.startMinute)) {
+    const last = merged.at(-1);
+    if (last?.dayOfWeek === dayOfWeek && startMinute <= last.endMinute) last.endMinute = Math.max(last.endMinute, endMinute);
+    else merged.push({ dayOfWeek, startMinute, endMinute });
+  }
+  return merged;
 }

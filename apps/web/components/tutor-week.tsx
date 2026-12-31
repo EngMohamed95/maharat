@@ -11,6 +11,7 @@ import {
   Users,
 } from "lucide-react";
 import { apiGet } from "../lib/api";
+import { zoneLabel } from "../lib/regions";
 import { useText, Notice } from "./ui";
 import type { TutorSummary } from "./use-dashboard";
 
@@ -24,9 +25,8 @@ type Booking = {
   course?: { title: string } | null;
   currency: string;
 };
-const timeZone = "Africa/Cairo";
-const iso = new Intl.DateTimeFormat("sv-SE", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
-const clock = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const iso = new Intl.DateTimeFormat("sv-SE", { year: "numeric", month: "2-digit", day: "2-digit" });
+const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const key = (s: string | Date) => iso.format(new Date(s));
 const stamp = (s: string) => clock.format(new Date(s));
 const minutes = (s: string) => {
@@ -139,7 +139,6 @@ export function TutorOverview({ data }: { data: TutorSummary }) {
           </h2>
           <p>
             {now.toLocaleDateString(locale, {
-              timeZone,
               weekday: "long",
               day: "numeric",
               month: "long",
@@ -162,7 +161,6 @@ export function TutorOverview({ data }: { data: TutorSummary }) {
                       {key(b.startsAt) !== today && (
                         <p>
                           {new Date(b.startsAt).toLocaleDateString(locale, {
-                            timeZone,
                             weekday: "short",
                             day: "numeric",
                             month: "short",
@@ -259,7 +257,7 @@ function Week({
         className="week-scroll"
         tabIndex={0}
         role="region"
-        aria-label={t("مواعيد الدروس بتوقيت القاهرة", "Lessons in Cairo time")}
+        aria-label={t("مواعيد الدروس ", "Lessons, ") + zoneLabel()}
       >
         <div className="planner" style={{ "--hours": hours.length } as React.CSSProperties}>
           <div className="time-column">
@@ -306,7 +304,7 @@ function Week({
         </div>
       </div>
       <footer>
-        <span>{t("بتوقيت القاهرة", "Cairo time")}</span>
+        <span>{zoneLabel()}</span>
         {next && monday(key(next.startsAt)) !== start && (
           <button onClick={() => move(key(next.startsAt))}>{t("انتقل للدرس القادم", "Go to next lesson")}</button>
         )}

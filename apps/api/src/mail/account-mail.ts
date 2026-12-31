@@ -1,5 +1,6 @@
 import { Global, Injectable, Logger, Module, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from "@nestjs/common";
 import { createTransport } from "nodemailer";
+import { DEFAULT_TIME_ZONE } from "../common/regional";
 import { PrismaService } from "../prisma/prisma.service";
 
 const messages = {
@@ -36,21 +37,25 @@ export function content(event: Event, origin: string) {
   return { subject, text: body + "\n\n" + label + "\n" + link, html: render(subject, body, button(label, link)) };
 }
 
-export function codeContent(code: string) {
-  const subject = "كود تأكيد التسجيل في مهارات";
-  const body = "اكتب الكود ده في صفحة التسجيل لتأكيد بريدك. الكود صالح لمدة 10 دقائق. لو ما طلبتش التسجيل، تجاهل الرسالة.";
+export function codeContent(code: string, purpose: "signup" | "reset" = "signup") {
+  const reset = purpose === "reset";
+  const subject = reset ? "كود استعادة كلمة المرور في مهارات" : "كود تأكيد التسجيل في مهارات";
+  const body = reset
+    ? "اكتب الكود ده في صفحة استعادة كلمة المرور لاختيار كلمة مرور جديدة. الكود صالح لمدة 10 دقائق. لو ما طلبتش ده، تجاهل الرسالة وما تشاركش الكود مع حد."
+    : "اكتب الكود ده في صفحة التسجيل لتأكيد بريدك. الكود صالح لمدة 10 دقائق. لو ما طلبتش التسجيل، تجاهل الرسالة.";
   return { subject, text: body + "\n\n" + code, html: render(subject, body, `<p dir="ltr" style="font-size:32px;font-weight:bold;letter-spacing:8px;text-align:center">${code}</p>`) };
 }
 
-const when = new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
-  timeZone: "Africa/Cairo", weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit",
+const when = (timeZone: string) => new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
+  timeZone, weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit",
 });
 type EnrolledCourse = { id: string; title: string; tutor: { displayName: string }; sessions: { startsAt: Date }[] };
-export function enrolledContent(course: EnrolledCourse, origin: string) {
+export function enrolledContent(course: EnrolledCourse, origin: string, timeZone = DEFAULT_TIME_ZONE) {
+  const clock = when(timeZone);
   const subject = "تم تسجيلك في كورس " + course.title.replace(/\s+/g, " ");
   const body = "ده لينك دخول الكورس. افتحه في ميعاد الحصة بعد ما المدرّس يبدأ الكورس، وسجّل الدخول بنفس الحساب اللي سجّلت بيه.";
   const link = new URL("/live/" + encodeURIComponent(course.id), origin).href;
-  const details = ["المدرّس: " + course.tutor.displayName, "المواعيد بتوقيت القاهرة:", ...course.sessions.map((s) => when.format(s.startsAt))];
+  const details = ["المدرّس: " + course.tutor.displayName, (timeZone === DEFAULT_TIME_ZONE ? "المواعيد بتوقيت القاهرة:" : "المواعيد بتوقيتك (" + timeZone + "):"), ...course.sessions.map((s) => clock.format(s.startsAt))];
   return {
     subject,
     text: [body, ...details, "", "دخول الكورس", link].join("\n"),
@@ -102,22 +107,26 @@ export class AccountMail implements OnModuleInit, OnModuleDestroy {
       .finally(() => { this.running = false; });
   }
 
+  /** Production cannot continue without email. Development prints the code to the log instead. */
+  assertReady() {
+    if (this.transport || process.env.NODE_ENV !== "production") return;
+    this.log.error("Emailed codes are blocked until SMTP_USER and SMTP_PASS are configured");
+    throw new ServiceUnavailableException("Verification email is unavailable");
+  }
+
   /** Sent directly rather than queued: the visitor is waiting, and the plain code must never be stored. */
-  async sendCode(email: string, code: string) {
+  async sendCode(email: string, code: string, purpose: "signup" | "reset" = "signup") {
+    this.assertReady();
     if (!this.transport) {
-      if (process.env.NODE_ENV === "production") {
-        this.log.error("Sign-up is blocked until SMTP_USER and SMTP_PASS are configured");
-        throw new ServiceUnavailableException("Verification email is unavailable");
-      }
-      this.log.warn("Development sign-up code for " + email + ": " + code);
+      this.log.warn("Development " + purpose + " code for " + email + ": " + code);
       return;
     }
     try {
       await this.transport.sendMail({
-        from: { name: "مهارات", address: this.sender! }, to: { name: "", address: email }, ...codeContent(code),
+        from: { name: "مهارات", address: this.sender! }, to: { name: "", address: email }, ...codeContent(code, purpose),
       });
     } catch {
-      this.log.warn("Sign-up code delivery failed");
+      this.log.warn("Emailed code delivery failed: " + purpose);
       throw new ServiceUnavailableException("Verification email could not be sent");
     }
   }
@@ -129,7 +138,10 @@ export class AccountMail implements OnModuleInit, OnModuleDestroy {
       where: { id: courseId, status: event === "started" ? "STARTED" : { in: ["OPEN", "STARTED"] }, enrollments: { some: { studentId, status: "ACTIVE" } } },
       select: { id: true, title: true, tutor: { select: { displayName: true } }, sessions: { orderBy: { startsAt: "asc" }, select: { startsAt: true } } },
     });
-    return course && (event === "started" ? startedContent : enrolledContent)(course, process.env.WEB_ORIGIN!);
+    if (!course) return null;
+    if (event === "started") return startedContent(course, process.env.WEB_ORIGIN!);
+    const student = await this.db.studentProfile.findUnique({ where: { userId: studentId }, select: { timeZone: true } });
+    return enrolledContent(course, process.env.WEB_ORIGIN!, student?.timeZone);
   }
 
   // Each delivery has its own log record created in the same transaction as the account event.

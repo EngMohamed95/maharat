@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException } from "@nestjs/common";
+import { ConflictException, ForbiddenException, GoneException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { IsString, IsUUID, MaxLength, MinLength } from "class-validator";
 import type { AuthenticatedUser } from "../auth/auth.types";
@@ -53,7 +53,10 @@ export class CourseMeetings {
   private current(id:string,uid:string,key:string) {
     const room=this.rooms.get(id);
     const me=room?.get(uid);
-    if (!room || !me || me.key!==key || Date.now()-me.seen>35000) throw new ForbiddenException("Rejoin meeting");
+    // Replaced by a newer tab or device: that one keeps the seat.
+    if (me && me.key!==key) throw new ForbiddenException("Joined elsewhere");
+    // Dropped after a long outage or a server restart: the client may take its seat again.
+    if (!room || !me || Date.now()-me.seen>35000) throw new GoneException("Rejoin meeting");
     me.seen=Date.now();
     return {room,me};
   }

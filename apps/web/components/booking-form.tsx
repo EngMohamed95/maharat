@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { useAccount, Avatar } from "./account";
+import { zoneLabel } from "../lib/regions";
 import type { Tutor } from "./tutor-explorer";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
@@ -28,9 +29,8 @@ export function BookingForm({
     weekday: "short",
     day: "numeric",
     month: "short",
-    timeZone: "Africa/Cairo",
   });
-  const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", timeZone: "Africa/Cairo" });
+  const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
   const dateOf = (iso: string) => day.format(new Date(iso));
   const [jump, showJump] = useState(false);
   const { account } = useAccount();
@@ -269,7 +269,7 @@ export function BookingForm({
             ))}
           </div>
           <p className="text-sm font-bold text-teal">
-            {tx("المتاح خلال أسبوعين · بتوقيت القاهرة", "Next two weeks · Cairo time")}
+            {tx("المتاح خلال أسبوعين · ", "Next two weeks · ") + zoneLabel()}
           </p>
           {error ? (
             <button type="button" className={choice} onClick={retry}>
@@ -326,7 +326,7 @@ export function BookingForm({
             </strong>
             {start && (
               <p>
-                {dateOf(start)} · {time.format(new Date(start))} {tx("بتوقيت القاهرة", "Cairo time")}
+                {dateOf(start)} · {time.format(new Date(start))} ({zoneLabel()})
               </p>
             )}
             <p className="flex flex-wrap justify-between gap-2 font-bold">

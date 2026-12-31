@@ -723,7 +723,7 @@ export function OpenGroupCourses({ mode, initial }: { mode: "public" | "student"
                   </p>
                 ) : conflicts?.length ? (
                   <div role="alert" className="space-y-3 rounded-2xl bg-amber-50 p-4 text-sm text-amber-950">
-                    <p className="font-bold">{tx("عندك موعد في نفس الوقت بتوقيت القاهرة", "Your schedule overlaps (Cairo time)")}</p>
+                    <p className="font-bold">{tx("عندك موعد في نفس الوقت", "Your schedule overlaps")}</p>
                     <ul className="max-h-44 space-y-2 overflow-auto">
                       {conflicts.map((item, index) => (
                         <li key={index}>
