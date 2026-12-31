@@ -102,8 +102,8 @@ export function Legal({ page }: { page: Page }) {
             "Account details: name, email, time zone, and your photo and bio if you add them. Passwords are stored only as a one-way hash.",
           ),
           t(
-            "بيانات الاستخدام: الحجوزات، التقييمات، وملاحظات المدرّس. رسائل محادثة الكورس مؤقتة وبتتمسح بعد حوالي ساعة من آخر رسالة.",
-            "Activity: bookings, reviews and tutor notes. Course chat messages are temporary and removed about an hour after the last one.",
+            "بيانات الاستخدام: الحجوزات، التقييمات، وملاحظات المدرّس. رسائل شات الكورس، ومنها رسائل فصل الفيديو الجماعي، بتتحفظ وبيشوفها المدرس والطلاب المسجلين في الكورس.",
+            "Activity: bookings, reviews and tutor notes. Course chat messages, including those sent in the group video classroom, are saved and visible to the tutor and enrolled students.",
           ),
           t(
             "بيانات الأمان: عنوان IP ونوع المتصفح عند تسجيل الدخول.",
@@ -115,8 +115,8 @@ export function Legal({ page }: { page: Page }) {
         t("الفصل الأونلاين", "The online classroom"),
         [
           t(
-            "الصوت والصورة مشفّرين بين الطرفين، والمنصة ما بتسجلش الدروس. رسائل محادثة الفصل بتختفي لما تخرج.",
-            "Audio and video are encrypted between participants and the platform does not record lessons. Classroom chat disappears when you leave.",
+            "الصوت والصورة مشفّرين بين الطرفين، والمنصة ما بتسجلش الدروس. رسائل محادثة الدرس الفردي بتختفي لما تخرج.",
+            "Audio and video are encrypted between participants and the platform does not record lessons. Chat in one-to-one lessons disappears when you leave.",
           ),
           t(
             "عشان الاتصال يتم مباشرة، عنوان IP بتاعك ممكن يظهر تقنيًا للطرف الآخر ولخدمات توصيل المكالمات.",

@@ -1,4 +1,4 @@
-import { SIGNUP_CODE } from "../auth/auth.constants";
+import { COURSE_MESSAGE, SIGNUP_CODE } from "../auth/auth.constants";
 import { AccountMail, queuedEmail } from "../mail/account-mail";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { hash, verify } from "../auth/password";
@@ -102,8 +102,8 @@ export class AdminService {
   }
 
   async activity(page: number, pageSize: number, action?: string) {
-    // Sign-up codes are short-lived credentials, not activity.
-    const where = { resourceType: { not: SIGNUP_CODE }, ...(action ? { action: { startsWith: action } } : {}) };
+    // Emailed codes are short-lived credentials and chat messages are private to the course, not activity.
+    const where = { resourceType: { notIn: [SIGNUP_CODE, COURSE_MESSAGE] }, ...(action ? { action: { startsWith: action } } : {}) };
     const [items, total] = await this.prisma.$transaction([
       this.prisma.auditLog.findMany({
         where,

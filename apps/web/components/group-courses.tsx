@@ -465,7 +465,7 @@ export function TeachingGroupCard({ course, onChange }: { course: TeachingGroupC
         )}
       </div>
       {course.status==="STARTED" && course.enrollments.length>0 && <LiveButton id={course.id}/>}
-      {course.status !== "CANCELLED" && <CourseChat id={course.id} />}
+      {course.status !== "CANCELLED" && <CourseChat id={course.id} title={course.title} />}
       {canManage && course.status !== "CANCELLED" && (
         <div className="mt-4 flex flex-wrap gap-2">
           {course.status === "OPEN" && (
@@ -550,7 +550,7 @@ export function LearningGroupCard({ course, onChange }: { course: LearningGroupC
       )}
       <SessionList sessions={course.sessions} />
       {course.status==="STARTED" && seat?.status==="ACTIVE" && <LiveButton id={course.id}/>}
-      {course.status !== "CANCELLED" && seat?.status === "ACTIVE" && <CourseChat id={course.id} />}
+      {course.status !== "CANCELLED" && seat?.status === "ACTIVE" && <CourseChat id={course.id} title={course.title} />}
       {course.status === "OPEN" && !withdrawn && (
         <button
           disabled={busy}

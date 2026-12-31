@@ -25,8 +25,7 @@ export class MeetingClient {
   camera?:MediaStreamTrack;
   mode:Mode=null;
 
-  constructor(id:string, private render:(tiles:Tile[])=>void,
-    private receive:(name:string,text:string)=>void, private status:(value:string)=>void) {
+  constructor(id:string, private render:(tiles:Tile[])=>void, private status:(value:string)=>void) {
     this.path="/lessons/course/"+id+"/meeting";
   }
 
@@ -121,7 +120,6 @@ export class MeetingClient {
         if(this.peers.get(key)!==link || typeof event.data!=="string" || event.data.length>10000) return;
         try {
           const data=JSON.parse(event.data);
-          if(data.type==="chat" && typeof data.text==="string" && data.text.length<=1500) this.receive(name,data.text);
           if(data.type==="state"){
             link.tile.mic=data.mic===true;
             link.tile.mode=data.mode==="screen"||data.mode==="camera"?data.mode:null;
@@ -205,11 +203,6 @@ export class MeetingClient {
     old?.stop();
     const results=await Promise.allSettled([...this.peers.values()].map(link=>this.apply(link)));
     if(results.some(r=>r.status==="rejected")) throw Error("Media failed");
-  }
-
-  send(text:string) {
-    for(const link of this.peers.values()) if(link.channel?.readyState==="open")
-      link.channel.send(JSON.stringify({type:"chat",text}));
   }
 
   private async leave(){

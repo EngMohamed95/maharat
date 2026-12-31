@@ -3,6 +3,8 @@ import {useEffect,useRef,useState} from "react";
 import {Mic,MicOff,Video,VideoOff,MonitorUp,MessageCircle,PhoneOff,Users,Maximize,X,RefreshCw} from "lucide-react";
 import {BrandLogo} from "./brand-logo";
 import {useText} from "./ui";
+import {useAccount} from "./account";
+import {messageTime,useChat} from "./course-chat";
 import {MeetingClient,type Tile} from "./meeting-client";
 
 function Participant({tile,self=false}:{tile:Tile;self?:boolean}){
@@ -49,7 +51,6 @@ function Participant({tile,self=false}:{tile:Tile;self?:boolean}){
 }
 
 type Info={title:string;side:"student"|"tutor";name:string;limit:number;endsAt:string};
-type Message={name:string;text:string;mine?:boolean};
 export function GroupMeeting({id,room,minutes}:{id:string;room:Info;minutes:number}){
   const t=useText();
   const client=useRef<MeetingClient|null>(null);
@@ -60,7 +61,20 @@ export function GroupMeeting({id,room,minutes}:{id:string;room:Info;minutes:numb
   const [pending,setPending]=useState("");
   const [error,setError]=useState("");
   const [chat,setChat]=useState(false);
-  const [messages,setMessages]=useState<Message[]>([]);
+  const {account}=useAccount();
+  const {rows:messages,state:chatState,more,send,older}=useChat("/courses/"+id+"/chat");
+  const [draft,setDraft]=useState("");
+  const [sending,setSending]=useState(false);
+  const [chatError,setChatError]=useState(false);
+  const opened=useRef(Date.now());
+  const last=messages.at(-1);
+  const unread=chat?0:messages.filter(m=>m.at>opened.current&&m.author!==account?.id).length;
+  async function chatAction(work:()=>Promise<void>){
+    if(sending)return;
+    setSending(true);setChatError(false);
+    try{await work();}catch{setChatError(true);}finally{setSending(false);}
+  }
+  function showChat(open:boolean){opened.current=Math.max(Date.now(),last?.at??0);setChat(open);}
   const [inputs,setInputs]=useState<MediaDeviceInfo[]>([]);
   const [device,setDevice]=useState("");
   const log=useRef<HTMLDivElement>(null);
@@ -69,7 +83,7 @@ export function GroupMeeting({id,room,minutes}:{id:string;room:Info;minutes:numb
   const crowded=tiles.length>=12;
   const cameraSize=crowded?240:large?360:640;
   useEffect(()=>{
-    const c=new MeetingClient(id,setTiles,(name,text)=>setMessages(m=>[...m.slice(-99),{name,text}]),setState);
+    const c=new MeetingClient(id,setTiles,setState);
     client.current=c;
     setTiles([]);setState("joining");setError("");setPending("");
     setSelf(x=>({...x,mic:false,mode:null,video:undefined}));
@@ -93,7 +107,7 @@ export function GroupMeeting({id,room,minutes}:{id:string;room:Info;minutes:numb
     const track=client.current?.camera;
     if(track && self.mode==="camera") void track.applyConstraints({width:{ideal:cameraSize},height:{ideal:cameraSize*9/16},frameRate:{ideal:large?10:20}}).catch(()=>{});
   },[large,cameraSize,self.mode]);
-  useEffect(()=>{if(log.current)log.current.scrollTop=log.current.scrollHeight},[messages,chat]);
+  useEffect(()=>{if(log.current)log.current.scrollTop=log.current.scrollHeight},[last?.id,chat]);
 
   async function toggle(kind:"audio"|"camera"|"screen"){
     const c=client.current;
@@ -159,25 +173,27 @@ export function GroupMeeting({id,room,minutes}:{id:string;room:Info;minutes:numb
         </label>}
       </section>
       {chat&&<aside className="flex w-80 max-w-full flex-col gap-3 rounded-2xl border border-white/10 bg-[#142337] p-4">
-        <h2 className="flex items-center justify-between font-bold">{t("محادثة الفصل","Meeting chat")}<button onClick={()=>setChat(false)} aria-label={t("إغلاق","Close")}><X/></button></h2>
-        <p className="text-xs text-slate-300">{t("الرسائل للمشاركين المتصلين حاليًا فقط.","Messages go only to participants connected now.")}</p>
+        <h2 className="flex items-center justify-between font-bold">{t("محادثة الفصل","Meeting chat")}<button onClick={()=>showChat(false)} aria-label={t("إغلاق","Close")}><X/></button></h2>
+        <p className="text-xs text-slate-300">{t("الرسائل محفوظة، وهتلاقيها في شات الكورس بعد الحصة.","Messages are saved in the course chat after the lesson.")}</p>
         <div ref={log} role="log" className="h-48 max-h-[60vh] flex-1 space-y-3 overflow-auto">
-          {messages.map((m,i)=><p key={i} className={"break-words rounded-xl p-3 text-sm "+(m.mine?"bg-teal":"bg-white/10")}><b className="block text-xs">{m.name}</b>{m.text}</p>)}
+          {more&&<button disabled={sending} className="mx-auto block text-xs underline" onClick={()=>void chatAction(older)}>{t("عرض رسائل أقدم","Show older messages")}</button>}
+          {messages.map(m=><p key={m.id} className={"whitespace-pre-wrap break-words rounded-xl p-3 text-sm "+(m.author===account?.id?"bg-teal":"bg-white/10")}>
+            <b className="block text-xs">{m.author===account?.id?t("أنت","You"):m.name}{m.tutor&&t(" · المدرس"," · Tutor")} <small className="font-normal opacity-75">{messageTime(m.at)}</small></b>{m.text}</p>)}
         </div>
         <form className="flex gap-2" onSubmit={e=>{
           e.preventDefault();
-          const text=String(new FormData(e.currentTarget).get("text")??"").trim();
-          if(!text||!online)return;
-          client.current?.send(text);setMessages(m=>[...m.slice(-99),{name:t("أنت","You"),text,mine:true}]);e.currentTarget.reset();
+          const text=draft.trim();
+          if(text)void chatAction(async()=>{await send(text);setDraft("");});
         }}>
-          <input name="text" className="min-w-0 flex-1 rounded-xl bg-white/10 p-3" maxLength={1500} required placeholder={t("اكتب رسالة…","Message…")}/>
-          <button className={action} disabled={!online}>{t("إرسال","Send")}</button>
+          <input value={draft} readOnly={sending} onChange={e=>setDraft(e.target.value)} className="min-w-0 flex-1 rounded-xl bg-white/10 p-3" maxLength={1500} required placeholder={t("اكتب رسالة…","Message…")}/>
+          <button className={action} disabled={sending||chatState!=="online"||!draft.trim()}>{t("إرسال","Send")}</button>
         </form>
+        {chatError&&<p role="alert" className="text-sm text-rose-200">{t("تعذّر إرسال أو تحميل الرسائل. حاول تاني.","Could not send or load messages. Try again.")}</p>}
       </aside>}
     </div>
     <footer className="sticky bottom-0 flex flex-wrap justify-center gap-2 border-t border-white/10 bg-[#0b1626] p-4">
       {controls.map(({kind,active,Icon,label})=><button key={kind} data-device={kind} className={action} aria-pressed={active} disabled={state!=="online"||!!pending} onClick={()=>void toggle(kind)}><Icon size={19}/>{label}</button>)}
-      <button className={action} aria-pressed={chat} onClick={()=>setChat(!chat)}><MessageCircle size={18}/>{t("المحادثة","Chat")}</button>
+      <button className={action} aria-pressed={chat} onClick={()=>showChat(!chat)}><MessageCircle size={18}/>{t("المحادثة","Chat")}{unread>0&&<span className="grid h-5 min-w-5 place-items-center rounded-full bg-coral px-1">{unread}</span>}</button>
       <button className="flex items-center justify-center gap-2 rounded-xl bg-red-700 px-4 text-sm font-bold" onClick={()=>{client.current?.stop();location.assign("/"+room.side+"/courses")}}><PhoneOff size={18}/>{t("مغادرة","Leave")}</button>
     </footer>
   </main>;
