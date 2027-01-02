@@ -30,7 +30,7 @@ describe("Lesson reminders",()=>{
       id:"lesson", studentId:"student", student:{displayName:"Student"}, tutor:{displayName:"Tutor"},
       startsAt:new Date(100), endsAt:new Date(200), course:{title:"Physics"},
     }]);
-    const controller=new LessonsController({booking:{findMany}} as never);
+    const controller=new LessonsController({booking:{findMany}} as never,{join:jest.fn(),seen:jest.fn()} as never);
     const result=await controller.reminders({id,email:"",displayName:"",roles:[],sessionId:""});
     expect(findMany.mock.calls[0][0].where).toEqual({
       OR:[{studentId:id},{tutorId:id}], status:"CONFIRMED",
@@ -54,7 +54,7 @@ describe("Personal classroom links",()=>{
   it("allows confirmed participants without payment and rechecks cancellation",async()=>{
     const booking={status:"CONFIRMED",startsAt:new Date(),endsAt:end,studentId:user.id};
     const findFirst=jest.fn().mockResolvedValue(booking);
-    const controller=new LessonsController({booking:{findFirst},auditLog:{create:jest.fn()}} as never);
+    const controller=new LessonsController({booking:{findFirst},auditLog:{create:jest.fn()}} as never,{join:jest.fn(),seen:jest.fn()} as never);
     const token=issueLink("booking",user.id,end)!;
     await expect(controller.join({...user,id:"other"},token,"key")).rejects.toThrow();
     await expect(controller.join(user,"booking","key")).rejects.toThrow();

@@ -9,6 +9,7 @@ import {
   apiGet,
   apiMutate,
   formatDateTime,
+  formatMoney,
   stateFromError,
   type LoadState,
 } from "../lib/api";
@@ -20,6 +21,8 @@ type Booking = {
   startsAt: string;
   endsAt: string;
   currency: string;
+  priceMinor: number;
+  type: string;
   student: { displayName: string };
   tutor: { displayName: string };
 };
@@ -27,7 +30,7 @@ type Booking = {
 const statusStyles: Record<string, { label: string; className: string }> = {
   CONFIRMED: { label: localText("مؤكد", "Confirmed"), className: "bg-emerald-50 text-emerald-700" },
   PENDING_PAYMENT: {
-    label: localText("قيد الانتظار", "Pending"),
+    label: localText("بانتظار الدفع", "Awaiting payment"),
     className: "bg-amber-50 text-amber-700",
   },
   COMPLETED: { label: localText("مكتمل", "Completed"), className: "bg-sky-50 text-sky-700" },
@@ -186,6 +189,9 @@ export function BookingFeed({ role, onChange }: { role: "student" | "tutor" | "a
                     <p className="mt-1 text-sm text-ink/50">
                       {formatDateTime(booking.startsAt)} · {minutes}
                       {tx(" دقيقة", " min")}
+                      {" · "}
+                      {booking.priceMinor ? formatMoney(booking.priceMinor, booking.currency) : tx("مجاني", "Free")}
+                      {booking.type === "TRIAL" && tx(" · تجريبي", " · Trial")}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-3">

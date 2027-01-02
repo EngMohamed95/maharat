@@ -5,6 +5,9 @@ import { hash, verify } from "../auth/password";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import type { Prisma } from "../generated/prisma/client";
 import { ApplicationStatus, BookingStatus, RoleName, TutorProfileStatus, UserStatus } from "../generated/prisma/enums";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import { filesDir } from "../platform/storage";
 import { PrismaService } from "../prisma/prisma.service";
 
 export type ApplicationDecision = "approve" | "reject";
@@ -188,12 +191,14 @@ export class AdminService {
 
   async deleteAccount(admin: AuthenticatedUser, id: string, adminPassword: string) {
     if (admin.id === id) throw new BadRequestException("Cannot delete your own account");
-    return this.verifiedChange(admin, id, adminPassword, async (tx) => {
+    const files: string[] = [];
+    const result = await this.verifiedChange(admin, id, adminPassword, async (tx) => {
       const user = await tx.user.findUnique({
         where: { id },
         select: { status: true, _count: { select: {
           studentBookings: true, tutorBookings: true, payouts: true, enrollments: true,
           reviewsWritten: true, reviewsReceived: true,
+          checkouts: true, boughtPackages: true, soldPackages: true,
           courses: { where: { enrollments: { some: {} } } },
         } } },
       });
@@ -203,11 +208,19 @@ export class AdminService {
         { studentBookings: { some: { status: { in: ["PENDING_PAYMENT", "CONFIRMED"] } } } },
         { tutorBookings: { some: { status: { in: ["PENDING_PAYMENT", "CONFIRMED"] } } } },
         { payouts: { some: { status: { in: ["PENDING", "PROCESSING"] } } } },
+        { checkouts: { some: { status: { in: ["PENDING", "REFUND_PENDING"] } } } },
+        { boughtPackages: { some: { status: "ACTIVE", lessonsLeft: { gt: 0 } } } },
+        { soldPackages: { some: { status: "ACTIVE", lessonsLeft: { gt: 0 } } } },
+        // Earned money that was never paid out.
+        { tutorBookings: { some: { ledgerEntries: { some: { account: "TUTOR_PAYABLE", direction: "CREDIT", payoutItem: null } }, OR: [{ dispute: null }, { dispute: { status: { not: "REFUNDED" } } }] } } },
         { courses: { some: { ...future, enrollments: { some: { status: "ACTIVE" } } } } },
         { enrollments: { some: { status: "ACTIVE", course: future } } },
       ] } });
       if (pending) throw new ConflictException("Resolve outstanding bookings, courses or payouts first");
       await tx.tutorApplication.deleteMany({ where: { applicantId: id } });
+      // Identity papers and other uploads do not outlive the account.
+      files.push(...(await tx.storedFile.findMany({ where: { ownerId: id }, select: { id: true } })).map((file) => file.id));
+      await tx.storedFile.deleteMany({ where: { ownerId: id } });
       const history = Object.values(user._count).some(Boolean);
       if (history) {
         // Keep the foreign key for past payments and lessons, without reusable credentials.
@@ -215,6 +228,10 @@ export class AdminService {
         await tx.userRole.deleteMany({ where: { userId: id } });
         await tx.studentProfile.deleteMany({ where: { userId: id } });
         await tx.tutorProfile.deleteMany({ where: { userId: id } });
+        await tx.tutorOffer.deleteMany({ where: { tutorId: id } });
+        await tx.tutorSubject.deleteMany({ where: { tutorId: id } });
+        await tx.lessonPackage.deleteMany({ where: { tutorId: id } });
+        await tx.payoutAccount.deleteMany({ where: { tutorId: id } });
         await tx.course.deleteMany({ where: { tutorId: id, enrollments: { none: {} }, bookings: { none: {} } } });
         await tx.user.update({ where: { id }, data: {
           status: "DELETED", email: id + "@deleted.invalid", passwordHash: "deleted",
@@ -228,6 +245,9 @@ export class AdminService {
       } });
       return { id };
     });
+    const root = filesDir();
+    if (root) await Promise.all(files.map((file) => rm(join(root, "uploads", file), { force: true }).catch(() => undefined)));
+    return result;
   }
 
   async resetPassword(admin: AuthenticatedUser, id: string, adminPassword: string, newPassword: string) {
@@ -288,6 +308,7 @@ export class AdminService {
           startsAt: true,
           endsAt: true,
           currency: true,
+          priceMinor: true,
           cancellationReason: true,
           createdAt: true,
           student: { select: { id: true, displayName: true, email: true } },

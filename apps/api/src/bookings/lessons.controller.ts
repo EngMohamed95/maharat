@@ -4,6 +4,7 @@ import { Body, ConflictException, Controller, Delete, Get, GoneException, Query,
 import { IsInt, IsString, IsUUID, Max, MaxLength, Min, MinLength } from "class-validator";
 import { CurrentUser, Roles } from "../auth/auth.decorators";
 import type { AuthenticatedUser } from "../auth/auth.types";
+import { AttendanceService } from "../platform/attendance";
 import { PrismaService } from "../prisma/prisma.service";
 
 import { iceServers } from "./ice-servers";
@@ -32,7 +33,7 @@ export function canEnter(booking: {status:string; startsAt:Date; endsAt:Date}, n
 @Roles("STUDENT", "TUTOR")
 @Controller("lessons")
 export class LessonsController {
-  constructor(private readonly db: PrismaService) {}
+  constructor(private readonly db: PrismaService, private readonly attendance: AttendanceService) {}
 
   // One local API process. SDP is short-lived and never written to the database.
   private readonly rooms = new Map<string,Room>();
@@ -65,7 +66,7 @@ export class LessonsController {
     const booking = await this.db.booking.findFirst({
       where: { id, OR:[{studentId:user.id},{tutorId:user.id}] },
       select: {
-        id:true, status:true, startsAt:true, endsAt:true,
+        id:true, status:true, startsAt:true, endsAt:true, type:true, priceMinor:true, currency:true,
         course:{select:{id:true,title:true}},
         student:{select:{id:true,displayName:true}}, tutor:{select:{id:true,displayName:true}},
         lessonSession:{select:{tutorNotes:true}},
@@ -126,14 +127,18 @@ export class LessonsController {
   async enterMeeting(@CurrentUser() user:AuthenticatedUser,@Param("courseId",ParseUUIDPipe) id:string) {
     const {side,endsAt}=await this.live(user,id);
     await this.db.auditLog.create({data:{actorId:user.id,action:"lesson.joined",resourceType:"Course",resourceId:id,metadata:{side}}});
-    return {...this.meetings.join(id,user,side==="tutor"),iceServers:iceServers(user.id,endsAt)};
+    const joined=this.meetings.join(id,user,side==="tutor");
+    await this.attendance.join(joined.key,user.id,{courseId:id});
+    return {...joined,iceServers:iceServers(user.id,endsAt)};
   }
 
   @Get("course/:courseId/meeting/:key")
   @Throttle({default:{limit:1200,ttl:60000}})
   async peers(@CurrentUser() user:AuthenticatedUser,@Param("courseId",ParseUUIDPipe) id:string,@Param("key",ParseUUIDPipe) key:string,@Query("received") received?:string) {
     await this.live(user,id);
-    return this.meetings.poll(id,user.id,key,typeof received==="string"?received:"");
+    const state=this.meetings.poll(id,user.id,key,typeof received==="string"?received:"");
+    await this.attendance.seen(key);
+    return state;
   }
 
   @Post("course/:courseId/meeting/:key")
@@ -144,8 +149,10 @@ export class LessonsController {
   }
 
   @Delete("course/:courseId/meeting/:key")
-  exitMeeting(@CurrentUser() user:AuthenticatedUser,@Param("courseId",ParseUUIDPipe) id:string,@Param("key",ParseUUIDPipe) key:string) {
-    return this.meetings.leave(id,user.id,key);
+  async exitMeeting(@CurrentUser() user:AuthenticatedUser,@Param("courseId",ParseUUIDPipe) id:string,@Param("key",ParseUUIDPipe) key:string) {
+    const left=this.meetings.leave(id,user.id,key);
+    await this.attendance.seen(key,true);
+    return left;
   }
 
   private async access(id:string, user:AuthenticatedUser) {
@@ -171,6 +178,7 @@ export class LessonsController {
       setTimeout(()=>this.rooms.delete(id),Math.max(1,+endsAt-Date.now())).unref();
     }
     room[side]={key,seen:Date.now()};
+    await this.attendance.join(key,user.id,{bookingId:id});
     return {side,iceServers:iceServers(user.id,endsAt)};
   }
 
@@ -183,6 +191,7 @@ export class LessonsController {
     if(!peer) throw new GoneException();
     if(peer.key!==key) throw new ConflictException();
     peer.seen=Date.now();
+    await this.attendance.seen(key);
     if(!other || other.seen < Date.now()-20000) return {peer:null};
     return {peer:other.key,sdp:other.signal?.to===key ? other.signal.sdp : undefined};
   }
@@ -201,7 +210,10 @@ export class LessonsController {
   async leave(@CurrentUser() user:AuthenticatedUser,@Param("id") token:string,@Param("key",ParseUUIDPipe) key:string) {
     const id=readLink(token,user.id);
     const {side,room}=await this.access(id,user);
-    if(room[side]?.key===key) delete room[side];
+    if(room[side]?.key===key) {
+      delete room[side];
+      await this.attendance.seen(key,true);
+    }
     return {ok:true};
   }
 

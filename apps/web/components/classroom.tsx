@@ -5,9 +5,13 @@ import { useText } from "./ui";
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { apiGet, apiMutate, ApiError } from "../lib/api";
 
+import { Board } from "./board";
 import { demoSignals } from "./demo-signals";
+import { RecordingBar } from "./recording-bar";
 
 type Props = {
+  /** Turns on the saved whiteboard and recording. Left out in the demo room. */
+  lesson?: { id: string; tutor: boolean; studentId: string };
   previewUrl?: string;
   demo?: "student" | "tutor";
   title: string;
@@ -50,7 +54,7 @@ async function publish(
   await apiMutate(path + "/signal", "POST", { to, sdp: pc.localDescription?.sdp });
 }
 
-export function Classroom({ previewUrl, demo, title, id, name, remaining, early, onLeave }: Props) {
+export function Classroom({ lesson, previewUrl, demo, title, id, name, remaining, early, onLeave }: Props) {
   const tx = useText();
   const [showChat, setShowChat] = useState(true);
   useEffect(() => {
@@ -68,6 +72,9 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
     };
   }, []);
   const [remoteVideo, setRemoteVideo] = useState(false);
+  const [boardChannel, setBoardChannel] = useState<RTCDataChannel | null>(null);
+  const [showBoard, setShowBoard] = useState(false);
+  const boardCanvas = useRef<HTMLCanvasElement>(null);
   const local = useRef<HTMLVideoElement>(null);
   const remote = useRef<HTMLVideoElement>(null);
   const [media, setMedia] = useState<{ video?: Kind; audio?: Kind }>({});
@@ -138,6 +145,7 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
       setBlocked(false);
       setReady(false);
       setRemoteVideo(false);
+      setBoardChannel(null);
     }
     async function resume(c: Connection) {
       for (const type of ["audio", "video"] as const) {
@@ -224,8 +232,15 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
           }
         };
       };
-      if (initiator) attach(pc.createDataChannel("chat"));
-      else pc.ondatachannel = (e) => attach(e.channel);
+      if (initiator) {
+        attach(pc.createDataChannel("chat"));
+        setBoardChannel(pc.createDataChannel("board"));
+      } else
+        pc.ondatachannel = ({ channel }) => {
+          if (connection.current !== c) return;
+          if (channel.label === "board") setBoardChannel(channel);
+          else attach(channel);
+        };
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === "failed") recover(c, initiator);
       };
@@ -457,6 +472,7 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
     video: "M3 5h12v14H3z M15 10l6-4v12l-6-4",
     screen: "M3 4h18v14H3z M8 21h8 M12 15V7m-3 3 3-3 3 3",
     chat: "M3 4h18v13H9l-6 4z M7 9h10 M7 13h6",
+    board: "M3 4h18v12H3z M12 16v4 M8 20h8 M7 12l3-4 3 3 4-4",
     exit: "M9 4H4v16h5 M8 12h13m-5-5 5 5-5 5",
   };
   const icon = (key: keyof typeof icons, off = false) => (
@@ -513,9 +529,31 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
           </span>
         </div>
       </header>
+      {lesson && (
+        <RecordingBar
+          lessonId={lesson.id}
+          tutor={lesson.tutor}
+          ready={ready}
+          sources={{
+            videos: () => [local.current, remote.current],
+            board: () => (showBoard ? boardCanvas.current : null),
+            audio: () => [shared.current.audio?.track, (speaker.current?.srcObject as MediaStream | null)?.getAudioTracks()[0]],
+            names: [tx("أنت", "You"), name],
+          }}
+        />
+      )}
       <div className="flex flex-1 flex-col gap-4 p-4 lg:flex-row lg:p-6">
         <section className="flex min-w-0 flex-1 flex-col justify-center gap-4">
-          <div className="video-stage grid min-h-[50vh] flex-1 gap-3 md:grid-cols-2">
+          <Board
+            lessonId={lesson?.id}
+            studentId={lesson?.studentId}
+            tutor={lesson?.tutor ?? demo === "tutor"}
+            channel={boardChannel}
+            visible={showBoard}
+            onActivity={() => setShowBoard(true)}
+            canvasRef={boardCanvas}
+          />
+          <div className={"video-stage grid gap-3 md:grid-cols-2 " + (showBoard ? "with-board" : "min-h-[50vh] flex-1")}>
             <div className="relative grid min-h-52 place-items-center overflow-hidden rounded-3xl border border-teal bg-teal/30">
               <div className="grid justify-items-center gap-4">
                 <strong className="grid h-24 w-24 place-items-center rounded-full bg-teal text-4xl shadow-xl">
@@ -699,6 +737,14 @@ export function Classroom({ previewUrl, demo, title, id, name, remaining, early,
           {tx("المحادثة", "Chat")}
         </button>
 
+        <button
+          onClick={() => setShowBoard(!showBoard)}
+          aria-pressed={showBoard}
+          className="flex items-center gap-2 rounded-2xl bg-white/10 px-4 py-3 text-sm font-bold aria-pressed:bg-teal"
+        >
+          {icon("board")}
+          {tx("السبورة", "Board")}
+        </button>
         <button onClick={onLeave} className="flex items-center gap-2 rounded-2xl bg-red-700 px-5 py-3 font-bold">
           {icon("exit")}
           {tx("مغادرة", "Leave")}

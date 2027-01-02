@@ -1,5 +1,5 @@
 "use client";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { Fragment, FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { apiGet, apiMutate, ApiError } from "../lib/api";
 import { zoneName, zoneOptions } from "../lib/regions";
@@ -155,6 +155,9 @@ function WeeklyHours({ initial }: { initial: Settings }) {
             "Hours below are in " + zoneName(zone) + " time. Each student sees them in their own.",
           )}
         </p>
+        <WeekGrid rules={rules} names={names} onChange={edit} />
+        <details>
+          <summary className="cursor-pointer font-bold text-teal">{tx("تعديل بالأوقات الدقيقة", "Edit exact times")}</summary>
         <ul className="divide-y divide-ink/10">
           {week.map((day) => {
             const periods = rules
@@ -208,6 +211,7 @@ function WeeklyHours({ initial }: { initial: Settings }) {
             );
           })}
         </ul>
+        </details>
         {!rules.length && (
           <p className="rounded-xl bg-amber-50 p-3 text-sm font-bold text-amber-900">
             {tx("من غير أي ساعات عمل، الطلاب مش هيقدروا يحجزوا معاك.", "Without any hours, students cannot book you.")}
@@ -235,6 +239,79 @@ function WeeklyHours({ initial }: { initial: Settings }) {
         </button>
       </fieldset>
     </Panel>
+  );
+}
+
+/** Adds or removes [from, to) on one day, joining periods that touch. */
+function paintPeriod(rules: Rule[], dayOfWeek: number, from: number, to: number, add: boolean) {
+  const others = rules.filter((rule) => rule.dayOfWeek !== dayOfWeek);
+  const day = rules.filter((rule) => rule.dayOfWeek === dayOfWeek).sort((a, b) => a.startMinute - b.startMinute);
+  if (!add)
+    return [...others, ...day.flatMap((rule) => [
+      { dayOfWeek, startMinute: rule.startMinute, endMinute: Math.min(rule.endMinute, from) }, { dayOfWeek, startMinute: Math.max(rule.startMinute, to), endMinute: rule.endMinute },
+    ].filter((part) => part.endMinute - part.startMinute >= 30))];
+  const merged = { dayOfWeek, startMinute: from, endMinute: to };
+  const apart = day.filter((rule) => {
+    if (rule.endMinute < merged.startMinute || rule.startMinute > merged.endMinute) return true;
+    merged.startMinute = Math.min(merged.startMinute, rule.startMinute);
+    merged.endMinute = Math.max(merged.endMinute, rule.endMinute);
+    return false;
+  });
+  return [...others, ...apart, merged];
+}
+
+/** Drag with a mouse or pen, or tap each half hour on a phone. Exact times are edited in the list below it. */
+function WeekGrid({ rules, names, onChange }: { rules: Rule[]; names: string[]; onChange: (rules: Rule[]) => void }) {
+  const tx = useText();
+  const [drag, setDrag] = useState<{ day: number; from: number; to: number; add: boolean } | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => { scroller.current?.scrollTo(0, 16 * 26); }, []);
+  const covered = (day: number, minute: number) => rules.some((rule) => rule.dayOfWeek === day && rule.startMinute <= minute && rule.endMinute >= minute + 30);
+  const selected = (day: number, minute: number) => !!drag && drag.day === day && minute >= Math.min(drag.from, drag.to) && minute <= Math.max(drag.from, drag.to);
+  const cell = (event: { clientX: number; clientY: number }) => (document.elementFromPoint(event.clientX, event.clientY) as HTMLElement | null)?.dataset;
+  return (
+    <div>
+      <p className="mb-2 text-sm text-ink/70">{tx("اسحب على الخانات لتحديد أوقات تفرغك، أو اضغط خانة لتغييرها.", "Drag across the cells to mark when you are free, or tap one to change it.")}</p>
+      <div ref={scroller} className="week-grid" aria-hidden="true"
+        onPointerDown={(event) => {
+          const data = cell(event);
+          if (event.button !== 0 || data?.minute === undefined) return;
+          const day = Number(data.day), minute = Number(data.minute);
+          const add = !covered(day, minute);
+          // A finger must still be able to scroll, so touch changes one cell per tap.
+          if (event.pointerType === "touch") return;
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          setDrag({ day, from: minute, to: minute, add });
+        }}
+        onPointerMove={(event) => {
+          const minute = drag && cell(event)?.minute;
+          if (drag && minute !== undefined && minute !== null && Number(minute) !== drag.to) setDrag({ ...drag, to: Number(minute) });
+        }}
+        onPointerUp={() => {
+          if (!drag) return;
+          onChange(paintPeriod(rules, drag.day, Math.min(drag.from, drag.to), Math.max(drag.from, drag.to) + 30, drag.add));
+          setDrag(null);
+        }}
+        onPointerCancel={() => setDrag(null)}
+        onClick={(event) => {
+          if ((event.nativeEvent as unknown as PointerEvent).pointerType !== "touch") return;
+          const data = (event.target as HTMLElement).dataset;
+          if (data.minute === undefined) return;
+          const day = Number(data.day), minute = Number(data.minute);
+          onChange(paintPeriod(rules, day, minute, minute + 30, !covered(day, minute)));
+        }}
+      >
+        <span className="head" />
+        {week.map((day) => <b key={day} className="head">{names[day]}</b>)}
+        {halfHours.slice(0, 48).map((minute) => (
+          <Fragment key={minute}>
+            <span className="hour" dir="ltr">{minute % 60 ? "" : label(minute)}</span>
+            {week.map((day) => <i key={day} data-day={day} data-minute={minute} className={(selected(day, minute) ? drag!.add : covered(day, minute)) ? "on" : ""} />)}
+          </Fragment>
+        ))}
+      </div>
+    </div>
   );
 }
 

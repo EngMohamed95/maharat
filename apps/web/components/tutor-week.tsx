@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
@@ -24,6 +24,8 @@ type Booking = {
   tutor: { id: string };
   course?: { title: string } | null;
   currency: string;
+  priceMinor: number;
+  type: string;
 };
 const iso = new Intl.DateTimeFormat("sv-SE", { year: "numeric", month: "2-digit", day: "2-digit" });
 const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -76,6 +78,36 @@ function useBookings(id: string) {
   return { result, retry: () => refresh((n) => n + 1) };
 }
 
+/** Counts down to the next lesson and opens its classroom from ten minutes before the start. */
+function NextLesson({ next }: { next?: Booking }) {
+  const t = useText();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  if (!next) return null;
+  const start = Date.parse(next.startsAt);
+  const left = Math.max(0, Math.ceil((start - now) / 1000));
+  const days = Math.floor(left / 86400);
+  const text = [Math.floor(left / 3600) % 24, Math.floor(left / 60) % 60, left % 60].map((n) => String(n).padStart(2, "0")).join(":");
+  const open = now >= start - 600000;
+  return (
+    <section className="next-lesson">
+      <div className="min-w-0">
+        <p>{t("الدرس القادم مع ", "Next lesson with ")}<b><bdi>{next.student.displayName}</bdi></b> · {next.course?.title || t("درس فردي", "Private lesson")} <PriceTag booking={next} /></p>
+        <strong role="timer">{left ? <>{days > 0 && <span>{days} {t("يوم", "d")} </span>}<bdi dir="ltr">{text}</bdi></> : t("بدأ الآن", "Started")}</strong>
+      </div>
+      <Link className="btn" href={"/lessons/" + next.id}>{open ? t("ادخل القاعة الآن", "Join classroom") : t("تفاصيل الدرس", "Lesson details")}</Link>
+    </section>
+  );
+}
+function PriceTag({ booking }: { booking: Booking }) {
+  const t = useText();
+  const paid = booking.priceMinor > 0;
+  return <span className={"price-tag " + (paid ? "paid" : "free")}>{booking.type === "TRIAL" ? t("تجريبي", "Trial") : paid ? t("مدفوع", "Paid") : t("مجاني", "Free")}</span>;
+}
+
 export function TutorOverview({ data }: { data: TutorSummary }) {
   const t = useText();
   const { result, retry } = useBookings(data.user.id);
@@ -110,6 +142,7 @@ export function TutorOverview({ data }: { data: TutorSummary }) {
   ];
   return (
     <>
+      <NextLesson next={next} />
       <div className="kpis tutor-stats">
         {cards.map(({ icon: Icon, label, value, unit }) => (
           <article className="kpi" key={label}>
@@ -275,10 +308,11 @@ function Week({
                 <small>{format(d, { day: "numeric", month: "short" })}</small>
               </strong>
               <div className="track">
-                {slots[i].map(({ b, from, to }, j) => {
+                {slots[i].map(({ b, from, to }) => {
                   const title = [
                     b.student.displayName,
                     b.course?.title || t("درس فردي", "Private lesson"),
+                    b.type === "TRIAL" ? t("تجريبي", "Trial") : b.priceMinor > 0 ? t("مدفوع", "Paid") : t("مجاني", "Free"),
                     range(b),
                   ].join(" · ");
                   return (
@@ -287,7 +321,7 @@ function Week({
                       aria-label={title}
                       title={title}
                       href={"/lessons/" + b.id}
-                      className={(i + j) % 2 ? "sea" : "violet"}
+                      className={b.priceMinor > 0 ? "violet" : "sea"}
                       style={{
                         top: ((from - first * 60) / 60 / hours.length) * 100 + "%",
                         height: ((to - from) / 60 / hours.length) * 100 + "%",
@@ -305,6 +339,7 @@ function Week({
       </div>
       <footer>
         <span>{zoneLabel()}</span>
+        <span className="legend"><i className="violet" />{t("حصة مدفوعة", "Paid")}<i className="sea" />{t("حصة مجانية", "Free")}</span>
         {next && monday(key(next.startsAt)) !== start && (
           <button onClick={() => move(key(next.startsAt))}>{t("انتقل للدرس القادم", "Go to next lesson")}</button>
         )}

@@ -14,6 +14,8 @@ export async function createApi() {
   const config = app.get(ConfigService);
 
   app.set("trust proxy", trustedProxies());
+  // Saved whiteboards are larger than the 100kb default.
+  app.useBodyParser("json", { limit: "1mb" });
   app.setGlobalPrefix("api");
   app.use(helmet());
   app.use((_req: import("express").Request, res: import("express").Response, next: import("express").NextFunction) => {

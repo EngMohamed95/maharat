@@ -31,7 +31,7 @@ it("allows two enrolled students, rejects outsiders, and revokes access on cance
     sessions:[{endsAt:new Date(Date.now()+60000)}],
     enrollments:["a","b"].map(studentId=>({studentId,student:active,cancelledAt:null,refundedAt:null}))};
   const db={course:{findUnique:jest.fn().mockResolvedValue(course)},auditLog:{create:jest.fn()}};
-  const c=new LessonsController(db as never);
+  const c=new LessonsController(db as never,{join:jest.fn(),seen:jest.fn()} as never);
   const {key}=await c.enterMeeting(user("t"),"c");
   await c.enterMeeting(user("a"),"c");await c.enterMeeting(user("b"),"c");
   expect(await c.peers(user("t"),"c",key)).toHaveLength(2);

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ActivityFeed, TutorApplications } from "../../components/admin-panels";
 import { AccessNotice, DashboardShell, Panel, StatCard, StatSkeleton } from "../../components/dashboard-shell";
+import { AdminMetrics } from "../../components/admin-platform";
 import { AdminBookings } from "../../components/admin-bookings";
 import { useDashboard } from "../../components/use-dashboard";
 
@@ -59,6 +60,7 @@ export default function AdminDashboard() {
               tone="coral"
             />
           </div>
+          <AdminMetrics />
           {stats.completionRate !== null && (
             <section className="card mt-6">
               <strong>

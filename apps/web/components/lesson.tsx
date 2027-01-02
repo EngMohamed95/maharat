@@ -7,6 +7,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, apiGet, apiMutate, formatDateTime } from "../lib/api";
 import { zoneLabel } from "../lib/regions";
 import { Classroom } from "./classroom";
+import { DisputePanel, RecordingPanel } from "./lesson-extras";
 import { dashboardRole, useAccount } from "./account";
 import { DashboardShell } from "./dashboard-shell";
 
@@ -24,6 +25,7 @@ type Details = {
   student: Person;
   tutor: Person;
   currency: string;
+  priceMinor: number;
   review: { rating: number; comment: string } | null;
   lessonSession: { tutorNotes: string | null } | null;
 };
@@ -228,6 +230,7 @@ export function Lesson({ id, confirmed, join }: { id: string; confirmed: boolean
       <Classroom
         title={b.course?.title ?? tx("درس فردي", "Private lesson")}
         id={b.token}
+        lesson={{ id: b.id, tutor: !student, studentId: b.student.id }}
         name={other.displayName}
         remaining={clock(early ? start - now : end - now)}
         early={early}
@@ -278,6 +281,9 @@ export function Lesson({ id, confirmed, join }: { id: string; confirmed: boolean
                 {tx("إلغاء الحجز", "Cancel booking")}
               </button>
             </div>
+          )}
+          {b.status === "PENDING_PAYMENT" && student && (
+            <Link href="/student/invoices" className={button + " mt-4 block"}>{tx("إكمال الدفع لتأكيد الدرس", "Pay to confirm the lesson")}</Link>
           )}
           {student && (
             <Link
@@ -413,6 +419,8 @@ export function Lesson({ id, confirmed, join }: { id: string; confirmed: boolean
               )}
             </section>
           )}
+          {(b.status === "COMPLETED" || (active && ended)) && <RecordingPanel id={b.id} tutor={!student} />}
+          {student && b.priceMinor > 0 && !early && ["COMPLETED", "CONFIRMED", "CANCELLED"].includes(b.status) && <DisputePanel id={b.id} />}
           <p role="status" className="font-bold">
             {message}
           </p>

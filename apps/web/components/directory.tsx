@@ -1,9 +1,11 @@
-﻿"use client";
+"use client";
 import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { useAvailability } from "./use-availability";
-import { Star } from "lucide-react";
+import { BadgeCheck, Star } from "lucide-react";
+import { formatMoney } from "../lib/api";
 import { Avatar } from "./account";
+import type { Subject } from "./pricing";
 import { Notice, Pager, Sheet, Skeleton, useText } from "./ui";
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
 type Language = { code: string; nameAr: string; nameEn: string };
@@ -12,6 +14,16 @@ export type Tutor = {
   headline: string;
   biography: string;
   currency: string;
+  subjects: Subject[];
+  introVideoUrl: string | null;
+  identityVerified: boolean;
+  certified: boolean;
+  /** null while lessons on the site are free. */
+  pricing: {
+    hourlyRateMinor: number;
+    trial: { minutes: number; priceMinor: number } | null;
+    packages: { id: string; lessons: number; minutes: number; discountPercent: number; priceMinor: number }[];
+  } | null;
   averageRating: number | string | null;
   reviewCount: number;
   user: {
@@ -49,7 +61,7 @@ export function useTutors() {
   );
   return { rows, languages, status, reload: () => retry((n) => n + 1) };
 }
-const empty = { duration: "", language: "all", q: "", rating: "", sort: "", page: "1" };
+const empty = { duration: "", language: "all", q: "", rating: "", sort: "", page: "1", subject: "", price: "", trial: "" };
 type Filters = typeof empty;
 const normalize = (s: string) =>
   s
@@ -95,6 +107,12 @@ export function Directory({
   const results = rows.filter((r) => {
     if (available && !available.has(r.userId)) return false;
     if (f.language !== "all" && !r.languages.some((l) => l.language.code === f.language)) return false;
+    if (f.subject && !r.subjects.some((s) => s.id === f.subject)) return false;
+    if (f.trial && !r.pricing?.trial) return false;
+    if (f.price) {
+      const [currency, most] = f.price.split(":");
+      if (!r.pricing || r.currency !== currency || r.pricing.hourlyRateMinor > Number(most) * 100) return false;
+    }
     if (
       (f.rating && Number(r.averageRating) < Number(f.rating))
     )
@@ -104,16 +122,53 @@ export function Directory({
         r.user.displayName,
         r.headline,
         ...r.user.courses.map((c) => c.title),
+        ...r.subjects.flatMap((s) => [s.nameAr, s.nameEn]),
         ...r.languages.flatMap(({ language: l }) => [l.nameAr, l.nameEn]),
       ].join(" "),
     );
     return words.every((w) => text.includes(w));
   });
   if (f.sort === "rating") results.sort((a,b) => Number(b.averageRating) - Number(a.averageRating));
+  if (f.sort === "price") results.sort((a, b) => a.currency.localeCompare(b.currency) || (a.pricing?.hourlyRateMinor ?? 0) - (b.pricing?.hourlyRateMinor ?? 0));
+  const subjects = Array.from(new Map(rows.flatMap((r) => r.subjects.map((s) => [s.id, s] as const))).values());
+  const priced = rows.some((r) => r.pricing);
+  // Limits are offered per currency, because prices in different currencies cannot be compared.
+  const limits = Array.from(new Set(rows.filter((r) => r.pricing?.hourlyRateMinor).map((r) => r.currency))).flatMap((currency) => {
+    const highest = Math.max(...rows.filter((r) => r.currency === currency).map((r) => r.pricing?.hourlyRateMinor ?? 0)) / 100;
+    return [25, 50, 100, 200, 400, 800].filter((n, i, all) => i === 0 || all[i - 1] < highest).map((n) => `${currency}:${n}`);
+  });
+  const priceLabel = (value: string) => { const [currency, most] = value.split(":"); return t("حتى ", "Up to ") + formatMoney(Number(most) * 100, currency) + t(" / ساعة", " / hour"); };
   const total = Math.ceil(results.length / 6),
     page = Math.max(1, Math.min(total, Math.floor(Number(f.page)) || 1));
   const filters = (
     <div className="filter-fields">
+      {subjects.length > 0 && (
+        <label>
+          {t("التخصص", "Subject")}
+          <select value={f.subject} onChange={(e) => update({ subject: e.target.value })}>
+            <option value="">{t("كل التخصصات", "All subjects")}</option>
+            {subjects.map((s) => <option key={s.id} value={s.id}>{t(s.nameAr, s.nameEn)}</option>)}
+          </select>
+        </label>
+      )}
+      {priced && (
+        <label>
+          {t("السعر", "Price")}
+          <select value={f.price} onChange={(e) => update({ price: e.target.value })}>
+            <option value="">{t("أي سعر", "Any price")}</option>
+            {limits.map((value) => <option key={value} value={value}>{priceLabel(value)}</option>)}
+          </select>
+        </label>
+      )}
+      {priced && (
+        <label>
+          {t("درس تجريبي", "Trial lesson")}
+          <select value={f.trial} onChange={(e) => update({ trial: e.target.value })}>
+            <option value="">{t("الكل", "Any")}</option>
+            <option value="1">{t("متوفر", "Available")}</option>
+          </select>
+        </label>
+      )}
       <label>
         {t("اللغة", "Language")}
         <select value={f.language} onChange={(e) => update({ language: e.target.value })}>
@@ -149,11 +204,12 @@ export function Directory({
         <select value={f.sort} onChange={(e) => update({ sort: e.target.value })}>
           <option value="">{t("الافتراضي", "Default")}</option>
           <option value="rating">{t("الأعلى تقييمًا", "Top rated")}</option>
+          {priced && <option value="price">{t("الأقل سعرًا", "Lowest price")}</option>}
         </select>
       </label>
     </div>
   );
-  const active = (["duration", "language", "q", "rating", "sort"] as const).filter(
+  const active = (["subject", "price", "trial", "duration", "language", "q", "rating", "sort"] as const).filter(
     (k) => f[k] !== empty[k],
   );
   const lang = languages.find((l) => l.code === f.language);
@@ -188,7 +244,13 @@ export function Directory({
           <div className="flex flex-wrap gap-2 mb-4">
             {active.map((k) => (
               <button className="chip" key={k} onClick={() => update({ [k]: empty[k] })}>
-                {k === "language" && lang
+                {k === "subject"
+                  ? t(subjects.find((s) => s.id === f.subject)?.nameAr ?? "تخصص", subjects.find((s) => s.id === f.subject)?.nameEn ?? "Subject")
+                  : k === "price"
+                    ? priceLabel(f.price)
+                    : k === "trial"
+                      ? t("درس تجريبي", "Trial lesson")
+                      : k === "language" && lang
                   ? t(lang.nameAr, lang.nameEn)
                   : k === "duration"
                     ? f.duration + t(" دقيقة", " min")
@@ -229,6 +291,7 @@ export function Directory({
                   <div className="min-w-0">
                     <h3>
                       <bdi>{r.user.displayName}</bdi>
+                      {r.identityVerified && <BadgeCheck size={18} className="ms-1 inline text-teal" aria-label={t("هوية موثّقة", "Identity verified")} />}
                     </h3>
                     <span className="flex gap-1 items-center text-sm">
                       {r.reviewCount > 0 && r.averageRating != null ? (
@@ -246,6 +309,7 @@ export function Directory({
                 <strong className="text-teal text-sm">
                   {r.languages.map(({ language: l }) => t(l.nameAr, l.nameEn)).join(" · ")}
                 </strong>
+                {r.subjects.length > 0 && <small>{r.subjects.slice(0, 4).map((s) => t(s.nameAr, s.nameEn)).join(" · ")}</small>}
                 <div className="flex flex-wrap gap-2">
                   {r.user.courses.slice(0, 2).map((c) => (
                     <Link className="chip" key={c.id} href={base + r.userId + "?course=" + c.id + "#booking"}>
@@ -268,7 +332,10 @@ export function Directory({
                     </Sheet>
                   )}
                 </div>
-                <div className="rate">{t("مجاني", "Free")}</div>
+                <div className="rate">
+                  {r.pricing?.hourlyRateMinor ? <><b>{formatMoney(r.pricing.hourlyRateMinor, r.currency)}</b> / {t("ساعة", "hour")}</> : t("مجاني", "Free")}
+                  {r.pricing?.trial && <span className="chip ms-2">{t("تجربة ", "Trial ")}{r.pricing.trial.priceMinor ? formatMoney(r.pricing.trial.priceMinor, r.currency) : t("مجانية", "free")}</span>}
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <Link className="btn outline-btn" href={base + r.userId}>
                     {t("عرض الملف", "View profile")}

@@ -52,7 +52,7 @@ it("publishes near-term free courses and grants a free seat on a previously pric
   await expect(groups.enroll({id:"second"} as never,"c",true)).rejects.toThrow("Enrolment has closed");
   const active = {status:"ACTIVE",displayName:"Name"};
   db.course.findUnique.mockResolvedValue({...course,status:"STARTED",tutor:active,enrollments:[{...seat,student:active}]});
-  const rooms = new LessonsController(db as never);
+  const rooms = new LessonsController(db as never,{join:jest.fn(),seen:jest.fn()} as never);
   const enter = (id:string)=>rooms.live({id} as never,"c");
   await expect(enter("s")).resolves.toMatchObject({side:"student"});
   await expect(enter("t")).resolves.toMatchObject({side:"tutor"});

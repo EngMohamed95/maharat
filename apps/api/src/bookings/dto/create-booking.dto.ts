@@ -1,4 +1,4 @@
-import { IsEnum, IsISO8601, IsOptional, IsUUID } from "class-validator";
+import { IsEnum, IsInt, IsISO8601, IsOptional, IsString, IsUUID, MaxLength, Min } from "class-validator";
 import { BookingType } from "../../generated/prisma/enums";
 
 export class CreateBookingDto {
@@ -17,5 +17,20 @@ export class CreateBookingDto {
 
   @IsISO8601({ strict: true })
   endsAt!: string;
-}
 
+  /** The price the student saw, before any discount code. The booking is refused if it changed meanwhile. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  expectedPriceMinor?: number;
+
+  /** Pay with a lesson from a package the student bought. */
+  @IsOptional()
+  @IsUUID()
+  studentPackageId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  coupon?: string;
+}

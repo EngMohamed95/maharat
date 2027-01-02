@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
 import { Type } from "class-transformer";
-import { ArrayMaxSize, IsArray, IsInt, Length, Matches, Max, Min, ValidateNested } from "class-validator";
+import { ArrayMaxSize, IsArray, IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateNested } from "class-validator";
 import { CurrentUser, Roles } from "../auth/auth.decorators";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { IsTimeZone, localTime, startOfDay } from "../common/regional";
@@ -19,6 +19,7 @@ class ScheduleDto {
 }
 class ProfileDto {
   @Length(5, 180) @Matches(/\S.*\S/) headline!: string;
+  @IsOptional() @IsString() @MaxLength(5000) biography?: string;
 }
 /** Whole days off, both ends included, in the tutor's own time zone. */
 class TimeOffDto {
@@ -44,7 +45,7 @@ export class TutorSettingsController {
     const profile = await this.db.tutorProfile.findUnique({
       where: { userId: user.id },
       select: {
-        headline: true, timeZone: true,
+        headline: true, biography: true, timeZone: true,
         availabilityRules: {
           where: { isActive: true },
           select: { dayOfWeek: true, startMinute: true, endMinute: true, timeZone: true },
@@ -70,7 +71,7 @@ export class TutorSettingsController {
 
   @Patch()
   async profile(@CurrentUser() user: AuthenticatedUser, @Body() dto: ProfileDto) {
-    await this.lock(this.db, user.id, { headline: dto.headline.trim() });
+    await this.lock(this.db, user.id, { headline: dto.headline.trim(), ...(dto.biography === undefined ? {} : { biography: dto.biography.trim() }) });
     return { ok: true };
   }
 
@@ -137,7 +138,7 @@ export class TutorSettingsController {
   private async lock(
     tx: Pick<PrismaService, "tutorProfile">,
     userId: string,
-    data: { headline?: string; timeZone?: string },
+    data: { headline?: string; biography?: string; timeZone?: string },
   ) {
     const updated = await tx.tutorProfile.updateMany({ where: { userId }, data: { ...data, updatedAt: new Date() } });
     if (updated.count !== 1) throw new NotFoundException("Tutor profile not found");

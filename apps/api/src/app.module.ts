@@ -14,6 +14,7 @@ import { HealthModule } from "./health/health.module";
 import { PrismaModule } from "./prisma/prisma.module";
 import { ClientThrottlerGuard } from "./common/client-limits";
 import { validateEnvironment } from "./config/environment";
+import { PlatformModule } from "./platform/platform.module";
 import { TutorsModule } from "./tutors/tutors.module";
 
 @Module({
@@ -21,6 +22,7 @@ import { TutorsModule } from "./tutors/tutors.module";
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }),
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
     PrismaModule,
+    PlatformModule,
     AccountMailModule,
     AuthModule,
     TutorsModule,
